@@ -1,0 +1,27 @@
+name: ci
+on: { push: { branches: [main] }, pull_request: {} }
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: file:./db/ci.db
+      MOCK_LLM: "1"
+      VERIFY_PASSWORD: ci-password
+      EMBEDDING_MODEL: shell-hash-v1
+      SCHEDULER_ENABLED: "false"
+      VAULT_ROOT: ${{ github.workspace }}/vault
+      AUDIT_FALLBACK_PATH: ${{ github.workspace }}/logs/audit-fallback.jsonl
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: |
+          echo "AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+          echo "AUTH_PASSWORD_HASH=$(node scripts/hash-password.mjs ci-password)" >> "$GITHUB_ENV"
+      - run: mkdir -p db && bunx prisma generate && bunx prisma db push --skip-generate
+      - run: bunx tsc --noEmit
+      - run: bun run lint
+      - run: bun test tests/
+      - run: bun run build
+      - run: (NODE_ENV=production PORT=3000 HOSTNAME=127.0.0.1 bun .next/standalone/server.js &) && for i in $(seq 1 60); do curl -sf localhost:3000/api/health && break || sleep 2; done
+      - run: bun run test
