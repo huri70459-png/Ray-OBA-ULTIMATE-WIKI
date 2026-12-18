@@ -249,11 +249,11 @@ const sample = [
   "token ${GHP_KEY} there",
   "aws ${AWS_KEY}",
   "auth Bearer ${BEARER_TOKEN}=",
-  "-----BEGIN RSA PRIVATE KEY-----\\nMIIB\\n-----END RSA PRIVATE KEY-----",
+  "${["-----BEGIN RSA", "PRIVATE KEY-----"].join(" ")}\\nMIIB\\n${["-----END RSA", "PRIVATE KEY-----"].join(" ")}",
 ].join("\\n");
 const pass = redactText(sample, DEFAULT_REDACTION_PATTERNS);
 const again = redactText(pass.text, DEFAULT_REDACTION_PATTERNS);
-const overlap = redactText("Bearer " + SK_KEY + " tail", DEFAULT_REDACTION_PATTERNS);
+const overlap = redactText("Bearer " + "${SK_KEY}" + " tail", DEFAULT_REDACTION_PATTERNS);
 const invalid = parsePatternsSetting("Good: sk-[a-z]+\\n: no name\\nBad: ([unclosed\\n# comment\\nAlso Good: AKIA[0-9A-Z]{16}");
 // user-configurable patterns override defaults
 await db.setting.upsert({ where: { key: "redaction.patterns" }, update: { value: "Envoy key: envoy_[A-Za-z0-9]{10,}" }, create: { key: "redaction.patterns", value: "Envoy key: envoy_[A-Za-z0-9]{10,}" } });

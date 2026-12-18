@@ -247,7 +247,7 @@
    247→  "token ghp_[redacted] there",
    248→  "aws AKIA[redacted]",
    249→  "auth Bearer [redacted]=",
-   250→  "-----BEGIN RSA PRIVATE KEY-----\\nMIIB\\n-----END RSA PRIVATE KEY-----",
+   250→  "[redacted private key marker]",
    251→].join("\\n");
    252→const pass = redactText(sample, DEFAULT_REDACTION_PATTERNS);
    253→const again = redactText(pass.text, DEFAULT_REDACTION_PATTERNS);
