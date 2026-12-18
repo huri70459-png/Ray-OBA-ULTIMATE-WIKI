@@ -59,11 +59,15 @@ function loadEnvFile(file) {
 loadEnvFile(path.join(ROOT, ".env"));
 const COOKIE = await login();
 const nativeFetch = globalThis.fetch;
+// Isolate this run's in-process rate-limit buckets from other runs/tests so
+// repeated verify-phase2 runs don't consume each other's 10/min query budget.
+const RUN_CLIENT = `verify-phase2-${process.pid}-${Date.now()}`;
 globalThis.fetch = (input, init = {}) => {
   const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
   if (url.startsWith(BASE) || url.includes("localhost:3000") || url.includes("127.0.0.1:3000")) {
     const headers = new Headers(init.headers ?? {});
     if (!url.includes("/api/auth/login")) headers.set("cookie", COOKIE);
+    if (!headers.has("x-forwarded-for")) headers.set("x-forwarded-for", RUN_CLIENT);
     return nativeFetch(input, { ...init, headers });
   }
   return nativeFetch(input, init);

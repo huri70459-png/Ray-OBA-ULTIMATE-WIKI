@@ -67,7 +67,8 @@
     if (d.type === 'rpc-response' && pending.has(d.id)) {
       const p = pending.get(d.id)
       pending.delete(d.id)
-      d.error ? p.reject(new Error(d.error)) : p.resolve(d.result)
+      if (d.error) p.reject(new Error(d.error))
+      else p.resolve(d.result)
     } else if (d.type === 'event') {
       const hs = listeners.get(d.event)
       if (hs) hs.forEach((h) => { try { h(d.data || {}) } catch (_) {} })

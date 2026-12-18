@@ -1,6 +1,8 @@
 "use client";
 import { useState } from "react";
+import { useRouter } from "next/navigation";
 export default function Login() {
+  const router = useRouter();
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
   const [busy, setBusy] = useState(false);
@@ -14,13 +16,13 @@ export default function Login() {
       body: JSON.stringify({ password: pw }),
     });
     setBusy(false);
-    if (r.ok) window.location.href = "/";
+    if (r.ok) { router.replace("/"); router.refresh(); }
     else setErr(r.status === 429 ? "Too many attempts. Wait a minute." : "Wrong password.");
   }
   return (
-    <main className="min-h-screen grid place-items-center bg-neutral-950 text-neutral-100">
+    <main className="min-h-screen grid place-items-center bg-[#0a0a0a] text-[#f5f5f5]">
       <form onSubmit={submit} className="w-80 space-y-4 rounded-xl border border-neutral-800 p-6">
-        <h1 className="text-lg font-semibold">OBA Ultimate Wiki</h1>
+        <h1 className="text-lg font-semibold text-[#f5f5f5]">OBA Ultimate Wiki</h1>
         <input
           type="password"
           value={pw}
@@ -30,7 +32,7 @@ export default function Login() {
           autoFocus
         />
         {err && <p className="text-sm text-red-400">{err}</p>}
-        <button disabled={busy || !pw} className="w-full rounded-md bg-emerald-600 py-2 font-medium disabled:opacity-50">
+        <button type="submit" disabled={busy || !pw} className="w-full rounded-md bg-[#047857] py-2 font-medium text-[#ffffff] disabled:cursor-not-allowed disabled:bg-[#404040] disabled:text-[#e5e5e5]">
           {busy ? "Checking…" : "Unlock vault"}
         </button>
       </form>

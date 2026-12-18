@@ -87,6 +87,39 @@ export function AgentPanel() {
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [triggers, setTriggers] = useState<Array<{ id: string; name: string; goal: string; cadence: string; enabled: boolean; nextRunAt: string }>>([])
+  const [schedName, setSchedName] = useState('')
+  const [schedGoal, setSchedGoal] = useState('')
+  const [schedCadence, setSchedCadence] = useState<'hourly' | 'daily' | 'weekly'>('daily')
+  const [showSchedule, setShowSchedule] = useState(false)
+
+  const refreshTriggers = useCallback(async () => {
+    try {
+      const data = await agentFetch<{ triggers: typeof triggers }>('/api/agent/triggers')
+      setTriggers(data.triggers ?? [])
+    } catch {
+      /* non-fatal */
+    }
+  }, [])
+
+  const onAddSchedule = async () => {
+    if (!schedName.trim() || !schedGoal.trim()) return
+    setBusy('schedule')
+    setError(null)
+    try {
+      await agentFetch('/api/agent/triggers', {
+        method: 'POST',
+        body: JSON.stringify({ name: schedName.trim(), goal: schedGoal.trim(), cadence: schedCadence }),
+      })
+      setSchedName('')
+      setSchedGoal('')
+      await refreshTriggers()
+    } catch (e: any) {
+      setError(e.message || 'Could not create schedule')
+    } finally {
+      setBusy(null)
+    }
+  }
 
   const refreshRuns = useCallback(async () => {
     try {
@@ -99,8 +132,12 @@ export function AgentPanel() {
   }, [])
 
   useEffect(() => {
-    void refreshRuns()
-  }, [refreshRuns])
+    const t = setTimeout(() => {
+      void refreshRuns()
+      void refreshTriggers()
+    }, 0)
+    return () => clearTimeout(t)
+  }, [refreshRuns, refreshTriggers])
 
   const invalidateVault = () => {
     qc.invalidateQueries({ queryKey: qk.tree })
@@ -375,6 +412,75 @@ export function AgentPanel() {
             )}
           </div>
         )}
+
+        <div className="mt-2 border-t border-[#262626] pt-1.5">
+          <button
+            className="flex w-full items-center justify-between text-[9px] uppercase tracking-wide text-[#9a9a9a] hover:text-[#dcddde]"
+            onClick={() => setShowSchedule((v) => !v)}
+          >
+            <span>Schedules{triggers.length ? ` (${triggers.length})` : ''}</span>
+            {showSchedule ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+          </button>
+          {showSchedule && (
+            <div className="mt-1.5 flex flex-col gap-1.5">
+              <input
+                className="obs-input !py-1 text-[11px]"
+                placeholder="Schedule name"
+                aria-label="Schedule name"
+                value={schedName}
+                onChange={(e) => setSchedName(e.target.value)}
+              />
+              <input
+                className="obs-input !py-1 text-[11px]"
+                placeholder='Goal, e.g. create note titled "Weekly Review"'
+                aria-label="Schedule goal"
+                value={schedGoal}
+                onChange={(e) => setSchedGoal(e.target.value)}
+              />
+              <div className="flex gap-1">
+                <select
+                  className="obs-input !py-1 text-[11px]"
+                  aria-label="Schedule cadence"
+                  value={schedCadence}
+                  onChange={(e) => setSchedCadence(e.target.value as 'hourly' | 'daily' | 'weekly')}
+                >
+                  <option value="hourly">Hourly</option>
+                  <option value="daily">Daily</option>
+                  <option value="weekly">Weekly</option>
+                </select>
+                <button
+                  className="obs-btn primary justify-center !py-1 text-[11px]"
+                  disabled={busy !== null || !schedName.trim() || !schedGoal.trim()}
+                  onClick={() => void onAddSchedule()}
+                >
+                  {busy === 'schedule' ? <Loader2 className="h-3 w-3 obs-spin" /> : 'Add'}
+                </button>
+              </div>
+              <div className="text-[9px] text-[#9a9a9a]">Scheduled goals only propose runs — nothing changes until you approve.</div>
+              {triggers.map((t) => (
+                <div key={t.id} className="flex items-center gap-1.5 rounded border border-[#2a2a2a] bg-[#181818] px-1.5 py-1 text-[10px]">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[#dcddde]">{t.name}</div>
+                    <div className="truncate text-[9px] text-[#9a9a9a]">{t.cadence} · {t.enabled ? 'enabled' : 'paused'}</div>
+                  </div>
+                  <button
+                    className="obs-btn !px-1.5 !py-0.5 text-[9px]"
+                    onClick={() => void agentFetch(`/api/agent/triggers/${t.id}`, { method: 'PATCH', body: JSON.stringify({ enabled: !t.enabled }) }).then(refreshTriggers)}
+                  >
+                    {t.enabled ? 'Pause' : 'Resume'}
+                  </button>
+                  <button
+                    className="obs-btn !px-1.5 !py-0.5 text-[9px]"
+                    title="Delete schedule"
+                    onClick={() => void agentFetch(`/api/agent/triggers/${t.id}`, { method: 'DELETE' }).then(refreshTriggers)}
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
 
         {runs.length > 0 && (
           <div className="mt-2 border-t border-[#262626] pt-1.5">

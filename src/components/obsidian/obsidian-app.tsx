@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useEffect, useSyncExternalStore } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useObsidianStore } from '@/lib/store'
 import { useTree } from '@/lib/queries'
@@ -30,7 +30,10 @@ function Shell() {
   // Auto-open the first note if no tab is active at all
   useEffect(() => {
     if (tree.data && !activeTabId) {
-      const first = tree.data.notes.find((n: any) => n.pinned) ?? tree.data.notes[0]
+      const collect = (folders: any[]): any[] =>
+        folders.flatMap((f) => [...(f.notes || []), ...collect(f.children || [])])
+      const all = [...tree.data.notes, ...collect(tree.data.folders || [])]
+      const first = all.find((n: any) => n.pinned) ?? all.find((n: any) => n.title === 'Start here') ?? all[0]
       if (first) useObsidianStore.getState().openNote(first.id, first.title)
     }
   }, [tree.data, activeTabId])
@@ -105,8 +108,11 @@ const queryClient = new QueryClient({
 })
 
 export default function ObsidianApp() {
-  const [mounted, setMounted] = useState(false)
-  useEffect(() => setMounted(true), [])
+  const mounted = useSyncExternalStore(
+    () => () => {},
+    () => true,
+    () => false
+  )
 
   // Global keyboard shortcuts (must run unconditionally to respect rules of hooks)
   useEffect(() => {

@@ -2,6 +2,7 @@
 // writeback. They go through the same redaction, revision, audit and vault
 // mirror pipeline as the editor routes.
 
+import { createHash } from 'crypto'
 import { db } from './db'
 import { recordAudit, snapshotRevision, hashContent } from './audit'
 import { syncNoteToDisk, removeNoteFromVault } from './vault'
@@ -19,6 +20,16 @@ export class NoteServiceError extends Error {
   }
 }
 
+export class NoteConflictError extends Error {
+  constructor(public noteId: string, public expected: string, public actual: string) {
+    super('note-conflict')
+    this.name = 'NoteConflictError'
+  }
+}
+
+export const sha256Content = (s: string) =>
+  createHash('sha256').update(s, 'utf8').digest('hex')
+
 async function mirrorWithFallback(noteId: string, contentForJob: string): Promise<void> {
   const sync = await syncNoteToDisk(noteId)
   if (!sync.ok) {
@@ -35,6 +46,7 @@ export async function createNoteFromContent(params: {
   content: string
   folderId?: string | null
   type?: string
+  origin?: string
   actor: string
   auditAction?: string
   auditDetails?: Record<string, unknown>
@@ -58,6 +70,7 @@ export async function createNoteFromContent(params: {
       content,
       folderId: params.folderId ?? null,
       type: params.type ?? 'markdown',
+      origin: params.origin ?? 'user',
       order: stamp.getTime(),
     },
   })
@@ -85,12 +98,16 @@ export async function updateNoteFromContent(params: {
   noteId: string
   title?: string
   content?: string
+  expectedContentHash?: string
   actor: string
   auditAction?: string
   auditDetails?: Record<string, unknown>
 }) {
   const prev = await db.note.findUnique({ where: { id: params.noteId } })
   if (!prev) throw new NoteServiceError('note-not-found', 'note not found', 404)
+  if (params.expectedContentHash && sha256Content(prev.content) !== params.expectedContentHash) {
+    throw new NoteConflictError(prev.id, params.expectedContentHash, sha256Content(prev.content))
+  }
   if (prev.vaultSyncStatus === 'conflict') {
     throw new NoteServiceError(
       'vault-conflict',
@@ -143,7 +160,7 @@ export async function updateNoteFromContent(params: {
     },
   })
   await mirrorWithFallback(note.id, note.content)
-  return note
+  return { ...note, afterContentHash: sha256Content(note.content) }
 }
 
 export async function deleteNoteAndMirror(params: {

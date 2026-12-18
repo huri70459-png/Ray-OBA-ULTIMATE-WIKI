@@ -18,7 +18,8 @@ export const EMBEDDING_DIM = 256;
 export interface EmbeddingProvider {
   tag: string;
   dim: number;
-  embed(text: string): number[];
+  embedMany(texts: string[]): Promise<number[][]>;
+  embed?(text: string): number[];
 }
 
 /** FNV-1a 32-bit hash — fast, deterministic, well-spread for short strings. */
@@ -110,8 +111,55 @@ function embedShellHashV1(text: string): number[] {
 export const SHELL_HASH_V1: EmbeddingProvider = {
   tag: EMBEDDING_MODEL_TAG,
   dim: EMBEDDING_DIM,
+  async embedMany(texts) {
+    return texts.map(embedShellHashV1);
+  },
   embed: embedShellHashV1,
 };
+
+export function neuralProvider(): EmbeddingProvider | null {
+  const base = process.env.EMBEDDING_API_URL;
+  const model = process.env.EMBEDDING_NEURAL_MODEL;
+  const dim = Number(process.env.EMBEDDING_NEURAL_DIM ?? 0);
+  if (!base || !model || !dim) return null;
+  const l2 = (v: number[]) => {
+    let s = 0;
+    for (const x of v) s += x * x;
+    const n = Math.sqrt(s);
+    return n ? v.map((x) => x / n) : v;
+  };
+  return {
+    tag: `neural:${model}`,
+    dim,
+    async embedMany(texts) {
+      const out: number[][] = [];
+      for (let i = 0; i < texts.length; i += 64) {
+        const batch = texts.slice(i, i + 64).map((t) => t.slice(0, 8000));
+        const res = await fetch(base.replace(/\/$/, "") + "/embeddings", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            ...(process.env.EMBEDDING_API_KEY
+              ? { authorization: `Bearer ${process.env.EMBEDDING_API_KEY}` }
+              : {}),
+          },
+          body: JSON.stringify({ model, input: batch }),
+          signal: AbortSignal.timeout(30_000),
+        });
+        if (!res.ok) throw new Error(`embedding-api-${res.status}`);
+        const json: any = await res.json();
+        const rows = (json.data ?? [])
+          .sort((a: any, b: any) => a.index - b.index)
+          .map((d: any) => d.embedding as number[]);
+        if (rows.length !== batch.length || rows.some((r: number[]) => r.length !== dim)) {
+          throw new Error("embedding-shape-mismatch");
+        }
+        out.push(...rows.map((r: number[]) => l2(r)));
+      }
+      return out;
+    },
+  };
+}
 
 /**
  * Resolve the active embedding provider.
@@ -127,15 +175,17 @@ export function getEmbeddingProvider(): EmbeddingProvider | null {
   }
   const wanted = (process.env.EMBEDDING_MODEL ?? EMBEDDING_MODEL_TAG).toLowerCase();
   // registry: today only the deterministic baseline; neural providers land here
-  const registry: Record<string, EmbeddingProvider> = {
+  const registry: Record<string, EmbeddingProvider | null> = {
     [EMBEDDING_MODEL_TAG]: SHELL_HASH_V1,
+    "neural-api": neuralProvider(),
   };
   return registry[wanted] ?? null;
 }
 
 /** Cosine similarity of two equal-length vectors. */
 export function cosine(a: number[], b: number[]): number {
-  const n = Math.min(a.length, b.length);
+  if (a.length !== b.length) return 0;
+  const n = a.length;
   let dot = 0;
   let na = 0;
   let nb = 0;

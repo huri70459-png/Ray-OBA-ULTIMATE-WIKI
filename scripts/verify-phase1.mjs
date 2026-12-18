@@ -27,6 +27,7 @@ import { login } from "./verify-lib.mjs";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
@@ -191,7 +192,7 @@ async function main() {
 
   // resolve the vault root from the live server (authoritative)
   const vaultStatus0 = (await api("/api/vault")).json;
-  const VAULT = vaultStatus0?.root;
+  let VAULT = vaultStatus0?.root;
   if (!VAULT || !fs.existsSync(VAULT)) {
     console.error(`Vault root missing on server: ${VAULT}`);
     process.exit(2);
@@ -228,6 +229,21 @@ async function main() {
       }
     }
   }
+
+  // ---- isolate: run the whole suite against a throwaway vault directory so
+  // the repo's real vault is never written to by tests.
+  originalVaultRoot = VAULT;
+  originalWatcherRunning = vaultStatus0?.watcherRunning === true;
+  isolatedVault = fs.mkdtempSync(path.join(os.tmpdir(), "oba-phase1-vault-"));
+  // copy the real vault so mirrors resolve and reconcile never treats the
+  // real notes as deleted-from-disk while the root points at the temp copy
+  fs.cpSync(VAULT, isolatedVault, { recursive: true });
+  await post("/api/vault", { action: "watch", enabled: false });
+  await post("/api/vault", { action: "config", root: isolatedVault });
+  VAULT = isolatedVault;
+  await post("/api/vault", { action: "sync" });
+  await post("/api/vault", { action: "watch", enabled: true });
+  console.log(`isolated vault: ${VAULT}`);
 
   // ---- sweep leftovers from any previous (possibly killed) run so the
   // suite is idempotent: sync once, then delete notes + stray files that
@@ -616,9 +632,46 @@ console.log("MERGE " + JSON.stringify({
   }
 }
 
+let originalVaultRoot = null;
+let originalWatcherRunning = false;
+let isolatedVault = null;
+
+async function restoreIsolatedVault() {
+  if (!isolatedVault || !originalVaultRoot) return;
+  const tempDir = isolatedVault;
+  isolatedVault = null;
+  try {
+    const leftover = await db.note.findMany({
+      where: {
+        OR: [
+          { title: { contains: "Verify Phase1" } },
+          { title: { contains: "verify-external-" } },
+          { title: { startsWith: "__perf__" } },
+          { title: { contains: "External note " } },
+          { title: { contains: "Unlink probe note" } },
+        ],
+      },
+      select: { id: true },
+    });
+    for (const n of leftover) await api(`/api/notes/${n.id}`, { method: "DELETE" });
+    await post("/api/vault", { action: "watch", enabled: false });
+    await post("/api/vault", { action: "config", root: originalVaultRoot });
+    await post("/api/vault", { action: "sync" });
+    if (originalWatcherRunning) await post("/api/vault", { action: "watch", enabled: true });
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}
+
 main()
   .catch((err) => {
     console.error("[verify-phase1] crashed:", err instanceof Error ? err.stack : err);
     process.exitCode = 1;
   })
-  .finally(() => db.$disconnect());
+  .finally(async () => {
+    await restoreIsolatedVault().catch((err) => {
+      console.error("[verify-phase1] restore failed:", err instanceof Error ? err.message : err);
+      process.exitCode = 1;
+    });
+    await db.$disconnect();
+  });

@@ -8,7 +8,9 @@ import ZAI from 'z-ai-web-dev-sdk'
 import { db } from './db'
 import { extractWikiLinks } from './markdown'
 import { recordAudit } from './audit'
-import { validateStrictCitations, type CitationEvidence, type StrictCitation } from './citations'
+import { parseStrictAnswer, finalizeStrictAnswer, validateStrictCitations, type CitationEvidence, type StrictCitation } from './citations'
+import { verifySentences } from './citation-verifier'
+import { chatText } from './llm'
 import {
   retrieveEvidence,
   validateCitations,
@@ -149,6 +151,7 @@ export interface GroundedQueryResult {
   extractive?: boolean
   answerId?: string
   coverage?: number
+  verifierMode?: "lexical" | "llm" | "lexical-degraded"
   insufficientSources?: boolean
   durationMs: number
 }
@@ -251,6 +254,7 @@ function toCitationEvidence(evidence: EvidenceChunk[]): CitationEvidence[] {
     quote: e.quote,
     offsetStart: e.offsetStart,
     offsetEnd: e.offsetEnd,
+    sourceType: e.sourceType,
     sourceId: e.sourceId,
     wikiSourceId: e.wikiSourceId,
     coverage: e.coverage,
@@ -279,15 +283,17 @@ async function persistWikiAnswer(params: {
       citations: {
         create: params.citations.map((c) => ({
           index: c.id,
-          sourceType: c.sourceType,
-          sourceId: c.sourceId,
-          wikiSourceId: c.wikiSourceId,
+          sourceType: c.sourceType ?? "note",
+          sourceId: c.sourceId ?? c.noteId,
+          wikiSourceId: c.wikiSourceId ?? null,
           noteTitle: c.noteTitle,
           chunkIndex: c.chunkIndex,
           span: c.span,
-          quote: c.quote,
-          offsetStart: c.offsetStart,
-          offsetEnd: c.offsetEnd,
+          quote: c.quote ?? c.span,
+          offsetStart: c.offsetStart ?? 0,
+          offsetEnd: c.offsetEnd ?? c.span.length,
+          supportScore: c.supportScore ?? null,
+          verifier: c.verifier ?? null,
         })),
       },
     },
@@ -297,11 +303,15 @@ async function persistWikiAnswer(params: {
 
 export async function queryWiki(
   question: string,
-  options: { mode?: "grounded" | "strict" } = {}
+  options: { mode?: "grounded" | "strict" | "keyword" } = {}
 ): Promise<GroundedQueryResult> {
   const t0 = Date.now();
   const answerMode: "grounded" | "strict" = options.mode === "strict" ? "strict" : "grounded";
-  const bundle = await retrieveEvidence({ question, topK: 5 });
+  const bundle = await retrieveEvidence({
+    question,
+    topK: 5,
+    ...(options.mode === "keyword" ? { mode: "keyword" as const } : {}),
+  });
 
   const refusalResponse = (reason: string): GroundedQueryResult => ({
     answer: refusalMessage(bundle),
@@ -342,20 +352,12 @@ export async function queryWiki(
     .join("\n\n");
   const userPrompt = `EVIDENCE:\n${evidenceBlock}\n\nQUESTION:\n${question}`;
 
-  let zai: Awaited<ReturnType<typeof getZai>> | null = null;
+  const isRefusal = (a: string) => a.trim() === "REFUSE" || /^\s*REFUSE\s*$/m.test(a.split("\n").slice(0, 2).join("\n"));
   let answer = "";
   let extractive = false;
   let generationError: string | null = null;
   try {
-    zai = await getZai();
-    const completion = await zai.chat.completions.create({
-      messages: [
-        { role: "system", content: answerMode === "strict" ? STRICT_SYSTEM : GROUNDED_SYSTEM },
-        { role: "user", content: userPrompt },
-      ],
-      thinking: { type: "disabled" },
-    });
-    answer = completion.choices[0]?.message?.content ?? "";
+    answer = await chatText(userPrompt, { system: answerMode === "strict" ? STRICT_SYSTEM : GROUNDED_SYSTEM });
   } catch (e) {
     // LLM unavailable: fall back to a cited extract from the evidence spans
     generationError = e instanceof Error ? e.message.slice(0, 120) : "unknown error";
@@ -364,7 +366,7 @@ export async function queryWiki(
   }
 
   // model-side refusal, or no evidence sentence could be extracted
-  if (!answer.trim() || /\bREFUSE\b/.test(answer.trim())) {
+  if (!answer.trim() || isRefusal(answer)) {
     const res = refusalResponse(generationError ? "answer generation failed" : "evidence does not contain the answer");
     if (generationError) res.refusalReason = `answer generation failed: ${generationError}`;
     await recordAudit({
@@ -387,22 +389,22 @@ export async function queryWiki(
   // citation validation pass — fabricated or out-of-range markers are stripped
   let validated = validateCitations(answer, bundle.evidence);
   let strictValidated: ReturnType<typeof validateStrictCitations> | null = null;
+  let verifierMode: "lexical" | "llm" | "lexical-degraded" = "lexical";
 
   if (answerMode === "strict") {
     const citationEvidence = toCitationEvidence(bundle.evidence);
-    strictValidated = validateStrictCitations(answer, citationEvidence);
-    if (!strictValidated.ok && zai) {
+    const parsedStrict = parseStrictAnswer(answer, citationEvidence);
+    const verified = await verifySentences(parsedStrict, citationEvidence);
+    verifierMode = verified.mode;
+    strictValidated = finalizeStrictAnswer(parsedStrict, verified.verdicts, citationEvidence);
+    if (!strictValidated.ok && !generationError) {
       try {
-        const completion = await zai.chat.completions.create({
-          messages: [
-            { role: "system", content: STRICT_SYSTEM_RETRY },
-            { role: "user", content: userPrompt },
-          ],
-          thinking: { type: "disabled" },
-        });
-        const retryAnswer = completion.choices[0]?.message?.content ?? "";
-        if (retryAnswer.trim() && !/\bREFUSE\b/.test(retryAnswer.trim())) {
-          strictValidated = validateStrictCitations(retryAnswer, citationEvidence);
+        const retryAnswer = await chatText(userPrompt, { system: STRICT_SYSTEM_RETRY });
+        if (retryAnswer.trim() && !isRefusal(retryAnswer)) {
+          const p2 = parseStrictAnswer(retryAnswer, citationEvidence);
+          const v2 = await verifySentences(p2, citationEvidence);
+          const s2 = finalizeStrictAnswer(p2, v2.verdicts, citationEvidence);
+          if (s2.ok) { strictValidated = s2; verifierMode = v2.mode; }
         }
       } catch {
         /* fall through to refusal below */
@@ -432,17 +434,10 @@ export async function queryWiki(
   }
 
   // one strict retry when nothing survived validation
-  if (answerMode !== "strict" && validated.citations.length === 0 && zai) {
+  if (answerMode !== "strict" && validated.citations.length === 0 && !generationError) {
     try {
-      const completion = await zai.chat.completions.create({
-        messages: [
-          { role: "system", content: GROUNDED_SYSTEM_RETRY },
-          { role: "user", content: userPrompt },
-        ],
-        thinking: { type: "disabled" },
-      });
-      const retryAnswer = completion.choices[0]?.message?.content ?? "";
-      if (retryAnswer.trim() && !/\bREFUSE\b/.test(retryAnswer.trim())) {
+      const retryAnswer = await chatText(userPrompt, { system: GROUNDED_SYSTEM_RETRY });
+      if (retryAnswer.trim() && !isRefusal(retryAnswer)) {
         validated = validateCitations(retryAnswer, bundle.evidence);
       }
     } catch {
@@ -529,6 +524,7 @@ export async function queryWiki(
     extractive,
     answerId,
     coverage: answerMode === "strict" ? strictValidated!.coverage : undefined,
+    verifierMode: answerMode === "strict" ? verifierMode : undefined,
     durationMs: Date.now() - t0,
   };
   await recordAudit({

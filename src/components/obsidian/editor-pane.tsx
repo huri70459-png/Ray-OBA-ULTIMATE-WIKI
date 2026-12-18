@@ -37,23 +37,15 @@ export function EditorPane() {
   const taRef = useRef<HTMLTextAreaElement>(null)
 
   // Load note content into draft when switching notes
-  useEffect(() => {
-    if (note.data) {
-      setDraft(note.data.content)
-      setDraftTitle(note.data.title)
-      setShowPropsEditor(false)
-      setConflict(null)
-      setMergeOpen(false)
-    }
-  }, [activeNoteId, note.data?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Phase 1: a note opened while in vault conflict shows the inline banner
-  useEffect(() => {
-    if (note.data?.vaultSyncStatus === 'conflict' && note.data?.id && conflict?.noteId !== note.data.id) {
-      loadConflict(note.data.id)
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [note.data?.id, note.data?.vaultSyncStatus])
+  const [loadedNoteId, setLoadedNoteId] = useState<string | null>(null)
+  if (note.data && loadedNoteId !== note.data.id) {
+    setLoadedNoteId(note.data.id)
+    setDraft(note.data.content)
+    setDraftTitle(note.data.title)
+    setShowPropsEditor(false)
+    setConflict(null)
+    setMergeOpen(false)
+  }
 
   const loadConflict = async (noteId: string) => {
     try {
@@ -69,6 +61,16 @@ export function EditorPane() {
       /* non-fatal */
     }
   }
+
+  // Phase 1: a note opened while in vault conflict shows the inline banner
+  useEffect(() => {
+    const t = setTimeout(() => {
+      if (note.data?.vaultSyncStatus === 'conflict' && note.data?.id && conflict?.noteId !== note.data.id) {
+        void loadConflict(note.data.id)
+      }
+    }, 0)
+    return () => clearTimeout(t)
+  }, [note.data?.id, note.data?.vaultSyncStatus])
 
   const doResolve = async (resolution: 'ours' | 'theirs' | 'merged') => {
     if (!conflict) return
@@ -384,6 +386,17 @@ function ReadingView({ body, title, onOpenNote }: { body: string; title: string;
   }, [body, title])
   const html = useMemo(() => renderMarkdownLite(displayBody), [displayBody])
   const ref = useRef<HTMLDivElement>(null)
+  async function onOpenNoteByTitle(titleLower: string) {
+    try {
+      const res = await fetch('/api/notes?flat=1')
+      const data = await res.json()
+      const match = (data.notes as any[]).find((n) => n.title.toLowerCase() === titleLower)
+      if (match) onOpenNote(match.id)
+      else toast(`No note named "${titleLower}" yet`, { description: 'Create it via [[…]] in edit mode.' })
+    } catch {
+      toast.error('Failed to resolve link')
+    }
+  }
   useEffect(() => {
     const el = ref.current
     if (!el) return
@@ -398,18 +411,6 @@ function ReadingView({ body, title, onOpenNote }: { body: string; title: string;
     el.addEventListener('click', click)
     return () => el.removeEventListener('click', click)
   }, [onOpenNote])
-
-  async function onOpenNoteByTitle(titleLower: string) {
-    try {
-      const res = await fetch('/api/notes?flat=1')
-      const data = await res.json()
-      const match = (data.notes as any[]).find((n) => n.title.toLowerCase() === titleLower)
-      if (match) onOpenNote(match.id)
-      else toast(`No note named "${titleLower}" yet`, { description: 'Create it via [[…]] in edit mode.' })
-    } catch {
-      toast.error('Failed to resolve link')
-    }
-  }
 
   return (
     <article className="mx-auto max-w-[760px] px-6 pb-24">

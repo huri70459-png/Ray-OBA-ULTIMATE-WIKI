@@ -687,7 +687,9 @@ async function markConflict(noteId: string, vaultPath: string, base: string): Pr
       data: { noteId, vaultPath, baseContent: base, baseHash: hashContent(base), status: "conflict" },
     });
   }
-  await db.note.update({ where: { id: noteId }, data: { vaultSyncStatus: "conflict" } }).catch(() => undefined);
+  await db
+    .$executeRaw`UPDATE "Note" SET "vaultSyncStatus" = 'conflict' WHERE "id" = ${noteId}`
+    .catch(() => undefined);
   await recordAudit({
     action: "vault.conflict",
     entityType: "note",
@@ -993,10 +995,15 @@ export async function reconcileVault(opts: { reason?: string } = {}): Promise<Re
         byStatus.get(st)!.push(id);
       }
       for (const [st, ids] of byStatus) {
-        await db.note.updateMany({
-          where: { id: { in: ids }, vaultSyncStatus: { not: st } },
-          data: { vaultSyncStatus: st },
-        });
+        // raw update: Prisma's @updatedAt would otherwise bump updatedAt on
+        // every sync-status transition and rewrite unchanged notes on disk
+        const placeholders = ids.map(() => "?").join(",");
+        await db.$executeRawUnsafe(
+          `UPDATE "Note" SET "vaultSyncStatus" = ? WHERE "id" IN (${placeholders}) AND "vaultSyncStatus" != ?`,
+          st,
+          ...ids,
+          st
+        );
       }
 
       stats.conflicts = conflictIds.length;
@@ -1097,7 +1104,7 @@ async function syncNoteToDiskInner(noteId: string): Promise<SyncNoteResult> {
         writeVaultFile(path.join(cfg.root, rel), ours);
         if (oldRel && oldRel !== rel) rmSafe(path.join(cfg.root, oldRel));
         await upsertMirror(noteId, rel, ours, "in_sync");
-        await db.note.update({ where: { id: noteId }, data: { vaultSyncStatus: "synced" } }).catch(() => undefined);
+        await db.note.update({ where: { id: noteId }, data: { updatedAt: note.updatedAt, vaultSyncStatus: "synced" } }).catch(() => undefined);
         return { ok: true, action: "export", vaultPath: rel };
       }
       const effectiveRel = diskRel!;
@@ -1106,14 +1113,14 @@ async function syncNoteToDiskInner(noteId: string): Promise<SyncNoteResult> {
         // updatedAt-only drift is normalized onto disk so base := disk bytes
         if (ours !== theirs) writeVaultFile(path.join(cfg.root, effectiveRel), ours);
         await upsertMirror(noteId, effectiveRel, ours, "in_sync");
-        await db.note.update({ where: { id: noteId }, data: { vaultSyncStatus: "synced" } }).catch(() => undefined);
+        await db.note.update({ where: { id: noteId }, data: { updatedAt: note.updatedAt, vaultSyncStatus: "synced" } }).catch(() => undefined);
         return { ok: true, action: "noop", vaultPath: effectiveRel };
       }
       if (sameContent(theirs, base)) {
         writeVaultFile(path.join(cfg.root, effectiveRel), ours);
         if (oldRel && oldRel !== effectiveRel) rmSafe(path.join(cfg.root, oldRel));
         await upsertMirror(noteId, effectiveRel, ours, "in_sync");
-        await db.note.update({ where: { id: noteId }, data: { vaultSyncStatus: "synced" } }).catch(() => undefined);
+        await db.note.update({ where: { id: noteId }, data: { updatedAt: note.updatedAt, vaultSyncStatus: "synced" } }).catch(() => undefined);
         return { ok: true, action: "export", vaultPath: effectiveRel };
       }
       if (sameContent(ours, base)) {
@@ -1176,7 +1183,7 @@ export async function resolveConflict(
       if (resolution === "ours") {
         writeVaultFile(path.join(cfg.root, mirror.vaultPath), ours);
         await upsertMirror(noteId, mirror.vaultPath, ours, "in_sync");
-        await db.note.update({ where: { id: noteId }, data: { vaultSyncStatus: "synced" } });
+        await db.note.update({ where: { id: noteId }, data: { updatedAt: note.updatedAt, vaultSyncStatus: "synced" } });
       } else if (resolution === "theirs") {
         if (theirs === null) return { ok: false, error: "disk file missing" };
         await applyImport(note, mirror, theirs, mirror.vaultPath, ctx);

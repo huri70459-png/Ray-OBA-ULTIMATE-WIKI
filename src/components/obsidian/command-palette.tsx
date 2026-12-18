@@ -37,13 +37,12 @@ export function CommandPalette() {
   const updateNote = useUpdateNote()
   const [q, setQ] = useState('')
   const [idx, setIdx] = useState(0)
-  const [recent, setRecent] = useState<string[]>([])
+  const [recent] = useState<string[]>(() => (typeof window === 'undefined' ? [] : loadRecent()))
   const [debouncedQ, setDebouncedQ] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => { inputRef.current?.focus() }, [])
-  useEffect(() => { setRecent(loadRecent()) }, [])
 
   // Phase 2 (§9.4): debounced hybrid search — the palette surfaces retrieval
   // results alongside commands, with the answering mode + degraded badge
@@ -241,7 +240,12 @@ export function CommandPalette() {
     return [...recentCmds.map((c) => ({ ...c, group: 'Recent' })), ...all.filter((c) => !recentIds.has(c.id))]
   }, [q, all, recentCmds, searchCmds])
 
-  useEffect(() => { setIdx(0) }, [q, searchCmds.length])
+  const idxKey = `${q}|${searchCmds.length}`
+  const [prevIdxKey, setPrevIdxKey] = useState(idxKey)
+  if (prevIdxKey !== idxKey) {
+    setPrevIdxKey(idxKey)
+    setIdx(0)
+  }
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(filtered.length - 1, i + 1)) }

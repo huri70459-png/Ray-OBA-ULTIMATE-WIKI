@@ -1,5 +1,19 @@
 // Phase 7 gate: auth wall, CSRF, rate limits, proxy removal, SVG headers. Requires running server.
 import { strict as assert } from "node:assert";
+import fs from "node:fs";
+import path from "node:path";
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..");
+const envFile = path.join(ROOT, ".env");
+if (fs.existsSync(envFile)) {
+  for (const line of fs.readFileSync(envFile, "utf8").split("\n")) {
+    const m = line.match(/^\s*([A-Z0-9_]+)\s*=\s*(.*)\s*$/);
+    if (m && !(m[1] in process.env)) {
+      let val = m[2].trim();
+      if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) val = val.slice(1, -1);
+      process.env[m[1]] = val;
+    }
+  }
+}
 const BASE = process.env.VERIFY_BASE ?? "http://127.0.0.1:3000";
 const PW = process.env.VERIFY_PASSWORD; assert.ok(PW, "set VERIFY_PASSWORD");
 let pass = 0; const ok = (m) => { pass++; console.log("  ✓", m); };

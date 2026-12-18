@@ -120,6 +120,7 @@ export async function POST(req: NextRequest) {
     title,
     content,
     folderId: folder.id,
+    origin: 'wiki-answer',
     actor: 'wiki',
     auditAction: 'wiki.writeback',
     auditDetails: { answerId, citations: saved.citations.length },

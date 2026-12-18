@@ -1,5 +1,7 @@
 export async function login(base = process.env.VERIFY_BASE ?? "http://127.0.0.1:3000") {
-  const r = await fetch(base + "/api/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: process.env.VERIFY_PASSWORD }) });
+  // separate client key per test run so suites don't exhaust the login bucket
+  const client = `verify-${process.pid}-${Date.now()}`;
+  const r = await fetch(base + "/api/auth/login", { method: "POST", headers: { "content-type": "application/json", "x-forwarded-for": client }, body: JSON.stringify({ password: process.env.VERIFY_PASSWORD }) });
   if (!r.ok) throw new Error("verify login failed: " + r.status);
   return r.headers.get("set-cookie").split(";")[0];
 }

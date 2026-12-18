@@ -3,15 +3,16 @@
   "version": "0.2.1",
   "private": true,
   "scripts": {
-    "dev": "next dev -p 3000 2>&1 | tee dev.log",
-    "build": "next build && cp -r .next/static .next/standalone/.next/ && cp -r public .next/standalone/",
-    "start": "NODE_ENV=production bun .next/standalone/server.js 2>&1 | tee server.log",
+    "dev": "node scripts/run-next.mjs next dev",
+    "build": "node scripts/run-next.mjs next build",
+    "start": "node scripts/run-next.mjs next start",
     "lint": "eslint .",
-    "test": "node scripts/verify-phase0.mjs && node scripts/verify-phase1.mjs && node scripts/verify-phase2.mjs && node scripts/verify-phase3.mjs && node scripts/verify-phase4.mjs",
-    "db:push": "prisma db push --accept-data-loss",
+    "test": "node scripts/verify-phase0.mjs && node scripts/verify-phase1.mjs && node scripts/verify-phase2.mjs && node scripts/verify-phase3.mjs && node scripts/verify-phase4.mjs && node scripts/verify-phase5.mjs && node scripts/verify-phase6.mjs && node scripts/verify-phase7.mjs && node scripts/verify-phase8.mjs && node scripts/verify-phase9.mjs",
+    "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
-    "db:reset": "prisma migrate reset"
+    "db:reset": "prisma migrate reset",
+    "test:unit": "bun test tests/"
   },
   "dependencies": {
     "@dnd-kit/core": "^6.3.1",

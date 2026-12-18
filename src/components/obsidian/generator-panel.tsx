@@ -72,14 +72,17 @@ export function GeneratorPanel({ noteId }: { noteId: string }) {
     if (!generatorRequest) return
     const kind = generatorRequest
     useObsidianStore.getState().setGeneratorRequest(null)
-    runGenerator(kind)
+    const t = setTimeout(() => { void runGenerator(kind) }, 0)
+    return () => clearTimeout(t)
   }, [generatorRequest, runGenerator])
 
   // note switch → fresh results area (assets chips re-fetch via the query key)
-  useEffect(() => {
+  const [prevNoteId, setPrevNoteId] = useState(noteId)
+  if (prevNoteId !== noteId) {
+    setPrevNoteId(noteId)
     setResults({})
     setConfirmPending(null)
-  }, [noteId])
+  }
 
   const attached = assets.data?.assets ?? []
   const attachedByKind: Record<string, number> = {}

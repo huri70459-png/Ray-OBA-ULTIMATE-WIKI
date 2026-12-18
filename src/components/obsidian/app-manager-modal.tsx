@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useMemo } from 'react'
 import { X, Plus, Trash2, ChevronUp, ChevronDown, Power, Play, Save, AppWindow } from 'lucide-react'
 import { useObsidianStore } from '@/lib/store'
 import { useAllApps, useUpdateApp, useDeleteApp, useCreateApp } from '@/lib/queries'
@@ -33,24 +33,26 @@ export function AppManagerModal() {
   const [form, setForm] = useState<EditForm>(EMPTY_FORM)
 
   const list = useMemo(() => (apps.data ?? []) as any[], [apps.data])
-  const selected = list.find((a) => a.id === selectedId) ?? null
-
-  // auto-select the first app once loaded
-  useEffect(() => {
-    if (!selectedId && !creating && list.length) setSelectedId(list[0].id)
-  }, [list, selectedId, creating])
+  const effectiveId = selectedId ?? (creating ? null : list[0]?.id ?? null)
+  const selected = list.find((a) => a.id === effectiveId) ?? null
 
   // keep the form in sync with the selected app (unless creating)
-  useEffect(() => {
-    if (creating || !selected) return
-    setForm({
-      name: selected.name ?? '',
-      icon: selected.icon ?? '📦',
-      url: selected.url ?? '',
-      category: selected.category ?? 'general',
-      description: selected.description ?? '',
-    })
-  }, [selectedId, creating, selected])
+  const formKey = creating ? '__new__' : selected?.id ?? null
+  const [syncedFormKey, setSyncedFormKey] = useState<string | null>(null)
+  if (syncedFormKey !== formKey) {
+    setSyncedFormKey(formKey)
+    setForm(
+      selected && !creating
+        ? {
+            name: selected.name ?? '',
+            icon: selected.icon ?? '📦',
+            url: selected.url ?? '',
+            category: selected.category ?? 'general',
+            description: selected.description ?? '',
+          }
+        : EMPTY_FORM
+    )
+  }
 
   const startEdit = (a: any) => {
     setSelectedId(a.id)

@@ -131,7 +131,15 @@ async function api(pathname, init) {
 }
 
 async function post(pathname, body) {
-  return api(pathname, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  for (let attempt = 0; ; attempt++) {
+    const res = await api(pathname, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    if (res.status === 429 && attempt < 4) {
+      console.log(`[backoff] ${pathname} hit the route rate limit — waiting 62s`);
+      await sleep(62_000);
+      continue;
+    }
+    return res;
+  }
 }
 async function put(pathname, body) {
   return api(pathname, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -216,12 +224,21 @@ const RATE_LIMIT_ERRORS = new Set([
 ]);
 async function postGen(kind, body) {
   const waits = [30_000, 60_000, 120_000, 180_000];
-  for (let attempt = 0; attempt <= waits.length; attempt++) {
+  let attempt = 0;
+  let limited = 0;
+  for (;;) {
     const res = await post(`/api/generators/${kind}`, body);
+    if (res.status === 429 && limited < 4) {
+      limited++;
+      console.log(`[backoff] generators/${kind} hit the route rate limit — waiting 62s`);
+      await sleep(62_000);
+      continue;
+    }
     if (res.status !== 500 || !RATE_LIMIT_ERRORS.has(res.json?.error)) return res;
     if (attempt === waits.length) return res;
     console.log(`[backoff] generators/${kind} hit "${res.json?.error}" — waiting ${waits[attempt] / 1000}s (provider throttle)`);
     await sleep(waits[attempt]);
+    attempt++;
   }
 }
 

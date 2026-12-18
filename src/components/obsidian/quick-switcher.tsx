@@ -39,7 +39,11 @@ export function QuickSwitcher() {
       .slice(0, 50)
   }, [q, flat])
 
-  useEffect(() => { setIdx(0) }, [q])
+  const [prevQ, setPrevQ] = useState(q)
+  if (prevQ !== q) {
+    setPrevQ(q)
+    setIdx(0)
+  }
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); setIdx((i) => Math.min(filtered.length - 1, i + 1)) }

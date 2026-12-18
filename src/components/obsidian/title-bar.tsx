@@ -14,9 +14,9 @@ export function TitleBar() {
   useEffect(() => {
     const fmt = () =>
       new Date().toLocaleDateString('en-US', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' })
-    setNow(fmt())
+    const first = setTimeout(() => setNow(fmt()), 0)
     const t = setInterval(() => setNow(fmt()), 60_000)
-    return () => clearInterval(t)
+    return () => { clearTimeout(first); clearInterval(t) }
   }, [])
 
   // Build tab metadata from openTabs + tree

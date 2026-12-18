@@ -39,6 +39,7 @@ model Note {
   // Phase 1 (blueprint v1.2 §9.3): local-first vault mirror state.
   // pending | synced | conflict | failed
   vaultSyncStatus String @default("pending")
+  origin          String @default("user") // user | agent | wiki-answer | ingest | seed
 
   bookmarks  Bookmark[]
   wikiSource WikiSource?
@@ -46,6 +47,7 @@ model Note {
   @@index([folderId])
   @@index([updatedAt])
   @@index([vaultSyncStatus])
+  @@index([origin])
 }
 
 model Bookmark {
@@ -224,6 +226,22 @@ model NoteVector {
 // by design — they are evicted on note delete (they ARE the secret).
 // ---------------------------------------------------------------------------
 
+model Trigger {
+  id        String    @id @default(cuid())
+  name      String
+  goal      String
+  cadence   String
+  timeOfDay String?
+  weekday   Int?
+  enabled   Boolean   @default(true)
+  lastRunAt DateTime?
+  nextRunAt DateTime
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+
+  @@index([nextRunAt, enabled])
+}
+
 model Action {
   id          String    @id @default(cuid())
   noteId      String // capture note (for agent actions: target note once applied, "" before create)
@@ -260,6 +278,8 @@ model AgentRun {
   planJson     String   @default("{}")
   resultNoteId String?
   error        String?
+  leaseOwner     String?
+  leaseExpiresAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   actions      Action[]
@@ -296,6 +316,8 @@ model Citation {
   quote       String
   offsetStart Int
   offsetEnd   Int
+  supportScore Float?
+  verifier     String?
   createdAt   DateTime   @default(now())
 
   @@index([answerId])

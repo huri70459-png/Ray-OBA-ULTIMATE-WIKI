@@ -33,6 +33,28 @@ const SEMANTIC_MIN_COSINE = 0.25;
 export const EVIDENCE_MIN_COVERAGE = 0.3; // fraction of question terms in the span
 export const EVIDENCE_MIN_COSINE = 0.32;
 
+// Evidence ranking: coverage must dominate the title nudge, otherwise a note
+// whose title shares one question term can outrank a span covering more terms.
+export function evidenceChunkScore(coverage: number, cosine: number, titleMatch: number): number {
+  return coverage * 0.8 + Math.max(0, cosine) * 0.2 + titleMatch * 0.1;
+}
+
+// A query term counts in a span only on a word boundary: "search" must not
+// match inside "research" (false support inflates coverage and outranks the
+// span that actually contains the term).
+export function termOccurs(text: string, term: string): boolean {
+  if (!term) return false;
+  if (/[^a-z0-9]/.test(term)) return text.includes(term);
+  const words = text.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const need = Math.min(4, term.length);
+  return words.some((w) => {
+    if (w.startsWith(term) || term.startsWith(w) && w.length >= need) return true;
+    let n = 0;
+    while (n < w.length && n < term.length && w[n] === term[n]) n++;
+    return n >= need;
+  });
+}
+
 const sha256 = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
 // ---------------------------------------------------------------------------
@@ -120,7 +142,10 @@ export async function ensureEmbeddingsFresh(): Promise<{
 }> {
   const provider = getEmbeddingProvider();
   const notes = await db.note.findMany({
-    where: { type: "markdown" },
+    where: {
+      type: "markdown",
+      ...(process.env.INCLUDE_ANSWER_NOTES === "true" ? {} : { origin: { not: "wiki-answer" } }),
+    },
     select: { id: true, title: true, content: true, updatedAt: true },
     orderBy: { updatedAt: "asc" },
   });
@@ -172,6 +197,7 @@ export async function ensureEmbeddingsFresh(): Promise<{
   const vectors = new Map<string, number[]>();
   let computed = 0;
   const upserts: { noteId: string; contentHash: string; vector: string }[] = [];
+  const pending: { note: (typeof notes)[number]; hash: string }[] = [];
   for (const n of notes) {
     const hash = sha256(n.title + "\n" + n.content);
     const row = existingByNote.get(n.id);
@@ -181,14 +207,29 @@ export async function ensureEmbeddingsFresh(): Promise<{
         select: { vector: true },
       });
       if (stored) {
-        vectors.set(n.id, JSON.parse(stored.vector));
-        continue;
+        const parsed = JSON.parse(stored.vector) as number[];
+        if (Array.isArray(parsed) && parsed.length === provider.dim) {
+          vectors.set(n.id, parsed);
+          continue;
+        }
       }
     }
-    const vec = provider.embed(n.title + "\n" + n.content);
-    vectors.set(n.id, vec);
-    computed += 1;
-    upserts.push({ noteId: n.id, contentHash: hash, vector: JSON.stringify(vec) });
+    pending.push({ note: n, hash });
+  }
+  if (pending.length) {
+    let embedded: number[][];
+    try {
+      embedded = await provider.embedMany(pending.map((p) => p.note.title + "\n" + p.note.content));
+    } catch {
+      return { vectors: new Map(), provider: null, computed: 0, reused: cached?.reused ?? 0, notes: notes.length };
+    }
+    pending.forEach((p, i) => {
+      const vec = embedded[i];
+      if (!Array.isArray(vec) || vec.length !== provider.dim) return;
+      vectors.set(p.note.id, vec);
+      computed += 1;
+      upserts.push({ noteId: p.note.id, contentHash: p.hash, vector: JSON.stringify(vec) });
+    });
   }
   for (const u of upserts) {
     await db.noteVector.upsert({
@@ -340,7 +381,10 @@ export async function searchNotes(opts: {
   }
 
   const notes = await db.note.findMany({
-    where: { type: "markdown" },
+    where: {
+      type: "markdown",
+      ...(process.env.INCLUDE_ANSWER_NOTES === "true" ? {} : { origin: { not: "wiki-answer" } }),
+    },
     select: { id: true, title: true, content: true, updatedAt: true },
   });
 
@@ -354,7 +398,15 @@ export async function searchNotes(opts: {
     mode = "keyword";
   }
 
-  const queryVec = providerAvailable ? getEmbeddingProvider()!.embed(q) : null;
+  let queryVec: number[] | null = null;
+  if (providerAvailable) {
+    try {
+      const qv = await getEmbeddingProvider()!.embedMany([q]);
+      queryVec = qv[0]?.length ? qv[0] : null;
+    } catch {
+      queryVec = null;
+    }
+  }
 
   const scored: ScoredNote[] = notes.map((n) => {
     const { score, matched } = keywordScoreNote(q, n.title, n.content);
@@ -592,9 +644,20 @@ export async function retrieveEvidence(opts: {
 
   const terms = queryTerms(opts.question);
   const useSemantic = mode !== "keyword" && search.provider && !search.degraded;
-  const qVec = useSemantic ? getEmbeddingProvider()!.embed(opts.question) : null;
+  let qVec: number[] | null = null;
+  if (useSemantic) {
+    try {
+      const qv = await getEmbeddingProvider()!.embedMany([opts.question]);
+      qVec = qv[0]?.length ? qv[0] : null;
+    } catch {
+      qVec = null;
+    }
+  }
   const noteRows = await db.note.findMany({
-    where: { id: { in: search.results.map((r) => r.id) } },
+    where: {
+      id: { in: search.results.map((r) => r.id) },
+      ...(process.env.INCLUDE_ANSWER_NOTES === "true" ? {} : { origin: { not: "wiki-answer" } }),
+    },
     select: { id: true, title: true, content: true },
   });
   const byId = new Map(noteRows.map((n) => [n.id, n]));
@@ -627,8 +690,7 @@ export async function retrieveEvidence(opts: {
       const span = chunk.span;
       const low = span.toLowerCase();
       let hits = 0;
-      for (const t of terms) if (low.includes(t)) hits += 1;
-      const spanCos = qVec ? cosine(qVec, getEmbeddingProvider()!.embed(span)) : 0;
+      for (const t of terms) if (termOccurs(low, t)) hits += 1;
       raw.push({
         noteId: note.id,
         noteTitle: note.title,
@@ -639,17 +701,27 @@ export async function retrieveEvidence(opts: {
         offsetEnd: chunk.offsetEnd,
         wikiSourceId: wikiSourceByNote.get(note.id) ?? null,
         coverage: terms.length ? hits / terms.length : 0,
-        cosine: spanCos,
+        cosine: 0,
       });
     });
+  }
+  if (qVec && raw.length) {
+    try {
+      const vecs = await getEmbeddingProvider()!.embedMany(raw.map((r) => r.span));
+      raw.forEach((r, i) => {
+        if (vecs[i]?.length) r.cosine = cosine(qVec!, vecs[i]);
+      });
+    } catch {
+      // provider failed mid-request: keyword coverage still ranks evidence
+    }
   }
 
   // score: coverage leads (question terms are the honest signal for hashed
   // embeddings), cosine refines, title match adds a nudge
   const scoredChunks = raw
     .map((c) => {
-      const titleMatch = terms.some((t) => c.noteTitle.toLowerCase().includes(t)) ? 0.15 : 0;
-      const score = c.coverage * 0.6 + Math.max(0, c.cosine) * 0.3 + titleMatch;
+      const titleMatch = terms.some((t) => c.noteTitle.toLowerCase().includes(t)) ? 1 : 0;
+      const score = evidenceChunkScore(c.coverage, c.cosine, titleMatch);
       return { ...c, score };
     })
     .sort((a, b) => b.score - a.score);
@@ -681,8 +753,13 @@ export async function retrieveEvidence(opts: {
 
   const bestCoverage = evidence.reduce((m, e) => Math.max(m, e.coverage), 0);
   const bestCosine = evidence.reduce((m, e) => Math.max(m, e.cosine), 0);
-  const coveragePass = evidence.some((e) => e.coverage >= EVIDENCE_MIN_COVERAGE);
-  const cosinePass = evidence.some((e) => e.cosine >= EVIDENCE_MIN_COSINE);
+  const neural = (search.provider ?? "").startsWith("neural:");
+  const coverageGate =
+    Number(process.env.EVIDENCE_MIN_COVERAGE) || (neural ? 0.25 : EVIDENCE_MIN_COVERAGE);
+  const cosineGate =
+    Number(process.env.EVIDENCE_MIN_COSINE) || (neural ? 0.45 : EVIDENCE_MIN_COSINE);
+  const coveragePass = evidence.some((e) => e.coverage >= coverageGate);
+  const cosinePass = evidence.some((e) => e.cosine >= cosineGate);
   const keywordDirect = search.results.some(
     (r) => r.signals.keyword && (r.matchedTerms ?? []).length >= Math.max(1, Math.floor(terms.length * 0.34))
   );

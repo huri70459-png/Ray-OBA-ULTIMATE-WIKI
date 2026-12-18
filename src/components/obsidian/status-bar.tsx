@@ -79,7 +79,7 @@ export function StatusBar() {
         <span className="flex items-center gap-1">
           <FileText className="h-3 w-3" /> {words} words
         </span>
-        <span>{chars} characters</span>
+        <span className="hidden sm:inline">{chars} characters</span>
         <button
           className="flex items-center gap-1 hover:text-[#dcddde]"
           onClick={() => setViewMode(viewMode === 'edit' ? 'reading' : 'edit')}
