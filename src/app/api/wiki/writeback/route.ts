@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { recordAudit } from '@/lib/audit'
 import { createNoteFromContent } from '@/lib/note-service'
+import { guard } from '@/lib/rate-limit'
 
 function normalize(s: string): string {
   return s.replace(/\s+/g, ' ').trim()
@@ -19,6 +20,7 @@ async function findOrCreateAnswersFolder() {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = guard(req, 'writeback', 20, 60_000); if (limited) return limited
   const body = await req.json().catch(() => ({}))
   const answerId = String(body.answerId || '').trim()
   if (!answerId) return NextResponse.json({ ok: false, error: 'answerId required' }, { status: 400 })

@@ -4,6 +4,7 @@ import { seedVault, seedGeneratorTemplates } from '@/lib/seed'
 import { compileWikiNote, readSourceUrl, setWikiStatus } from '@/lib/wiki'
 import { serializeNote, parseNote } from '@/lib/markdown'
 import { recordAudit, snapshotRevision } from '@/lib/audit'
+import { guard } from '@/lib/rate-limit'
 import {
   redactString,
   persistRedactionEntries,
@@ -22,6 +23,7 @@ import {
 // fetch (in-memory only) and the REDACTED url is what gets stored. The
 // compiler LLM only ever sees the redacted text.
 export async function POST(req: NextRequest) {
+  const limited = guard(req, 'ingest', 5, 60_000); if (limited) return limited
   await seedVault()
   // Phase 4 (§9.6): idempotent template additions (study guide, meeting report)
   await seedGeneratorTemplates().catch(() => 0)

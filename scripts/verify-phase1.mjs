@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { login } from "./verify-lib.mjs";
 /**
  * verify-phase1.mjs — Phase 1 verify suite (blueprint v1.2 §9.3; the Phase 1
  * slice of what Phase 6 will call verify-vault.mjs, 10 checks).
@@ -45,6 +46,17 @@ function loadEnvFile(file) {
   }
 }
 loadEnvFile(path.join(ROOT, ".env"));
+const COOKIE = await login();
+const nativeFetch = globalThis.fetch;
+globalThis.fetch = (input, init = {}) => {
+  const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+  if (url.startsWith(BASE) || url.includes("localhost:3000") || url.includes("127.0.0.1:3000")) {
+    const headers = new Headers(init.headers ?? {});
+    if (!url.includes("/api/auth/login")) headers.set("cookie", COOKIE);
+    return nativeFetch(input, { ...init, headers });
+  }
+  return nativeFetch(input, init);
+};
 
 const { PrismaClient } = await import("@prisma/client");
 const db = new PrismaClient();

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createAgentRun, listAgentRuns } from '@/lib/agent'
 import { agentErrorResponse } from '@/lib/agent-route'
+import { guard } from '@/lib/rate-limit'
 
 export async function GET(req: NextRequest) {
   try {
@@ -13,6 +14,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = guard(req, 'agent', 10, 60_000); if (limited) return limited
   try {
     const body = await req.json().catch(() => ({}))
     const run = await createAgentRun(String(body.goal || ''))

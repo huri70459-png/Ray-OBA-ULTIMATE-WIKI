@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { searchNotes, resolveSearchMode, ensureEmbeddingsFresh, embeddingStats } from '@/lib/retrieval'
+import { guard } from '@/lib/rate-limit'
 
 // GET /api/search?q=...&mode=keyword|semantic|hybrid&limit=20[&meta=1]
 //
@@ -9,6 +10,7 @@ import { searchNotes, resolveSearchMode, ensureEmbeddingsFresh, embeddingStats }
 // embedding provider was unavailable and keyword-only answered instead —
 // never a silent fallback). `meta=1` additionally returns sidecar stats.
 export async function GET(req: NextRequest) {
+  const limited = guard(req, 'search', 60, 60_000); if (limited) return limited
   const { searchParams } = new URL(req.url)
   const q = (searchParams.get('q') || '').trim()
   const requestedMode = searchParams.get('mode')

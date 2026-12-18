@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { queryWiki } from '@/lib/wiki'
+import { guard } from '@/lib/rate-limit'
 
 export async function POST(req: NextRequest) {
+  const limited = guard(req, 'query', 10, 60_000); if (limited) return limited
   const body = await req.json()
   const q: string = (body.question || '').toString().trim()
   if (!q) return NextResponse.json({ error: 'question required' }, { status: 400 })

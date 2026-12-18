@@ -32,10 +32,14 @@ export async function GET(
     return NextResponse.json({ error: 'not found' }, { status: 404 })
   }
   const ext = name.split('.').pop()!.toLowerCase()
-  return new NextResponse(new Uint8Array(buf), {
-    headers: {
-      'content-type': MIME[ext] ?? 'application/octet-stream',
-      'cache-control': 'public, max-age=31536000, immutable',
-    },
-  })
+  const headers: Record<string, string> = {
+    'content-type': MIME[ext] ?? 'application/octet-stream',
+    'cache-control': 'public, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+  }
+  if (ext === 'svg') {
+    headers['content-disposition'] = 'attachment'
+    headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
+  }
+  return new NextResponse(new Uint8Array(buf), { headers })
 }

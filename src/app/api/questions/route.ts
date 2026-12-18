@@ -3,6 +3,7 @@ import { createHash } from 'crypto'
 import { db } from '@/lib/db'
 import { generateSuggestedQuestions } from '@/lib/wiki'
 import { recordAudit } from '@/lib/audit'
+import { guard } from '@/lib/rate-limit'
 
 // Suggested questions (blueprint v1.2 §9.4).
 //
@@ -24,6 +25,7 @@ interface QuestionCache {
 }
 
 export async function GET(req: NextRequest) {
+  const limited = guard(req, 'questions', 20, 60_000); if (limited) return limited
   const { searchParams } = new URL(req.url)
   const noteId = (searchParams.get('noteId') || '').trim()
   const force = searchParams.get('force') === '1'

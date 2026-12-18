@@ -3,13 +3,13 @@
 
 import 'server-only'
 import ZAI from 'z-ai-web-dev-sdk'
-import { exec } from 'child_process'
+import { execFile } from 'child_process'
 import { promisify } from 'util'
 import fs from 'fs'
 import path from 'path'
 import os from 'os'
 
-const execAsync = promisify(exec)
+const execFileAsync = promisify(execFile)
 
 let zaiInstance: Awaited<ReturnType<typeof ZAI.create>> | null = null
 async function getZai() {
@@ -176,9 +176,7 @@ export async function searchImages(params: {
   const count = Math.min(20, Math.max(1, params.count ?? 6))
   const tmpFile = path.join(os.tmpdir(), `imgsearch-${Date.now()}-${Math.random().toString(36).slice(2)}.json`)
   try {
-    // shell-escape the query by passing as a single-quoted string
-    const safeQuery = params.query.replace(/'/g, "'\\''")
-    await execAsync(`z-ai image-search -q '${safeQuery}' -c ${count} -o ${tmpFile}`, { timeout: 90000 })
+    await execFileAsync('z-ai', ['image-search', '-q', params.query, '-c', String(count), '-o', tmpFile], { timeout: 90000 })
     const data = JSON.parse(fs.readFileSync(tmpFile, 'utf8'))
     return data.results || []
   } catch (e: any) {

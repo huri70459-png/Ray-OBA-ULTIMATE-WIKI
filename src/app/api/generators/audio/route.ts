@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { speak } from '@/lib/ai'
 import { recordAudit } from '@/lib/audit'
+import { guard } from '@/lib/rate-limit'
 import { generatePodcastScript } from '@/lib/wiki'
 import { readFolderSummary } from '@/lib/capture'
 import {
@@ -87,6 +88,7 @@ function audioResponse(asset: AssetRow, extra: Record<string, unknown>) {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = guard(req, 'generate', 5, 60_000); if (limited) return limited
   const t0 = Date.now()
   try {
     const body = await req.json()

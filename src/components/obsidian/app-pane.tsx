@@ -5,6 +5,7 @@ import { RefreshCw, ExternalLink, Square, Maximize2, Minimize2, Loader2 } from '
 import { useObsidianStore, type Tab } from '@/lib/store'
 import { useIngestWiki, useQueryWiki, useAuditWiki, useApps } from '@/lib/queries'
 import { registerApp, unregisterApp, sendToApp, broadcast, listOpenApps } from '@/lib/app-bus'
+import { sandboxFor } from '@/lib/app-sandbox'
 import { toast } from 'sonner'
 
 interface Props {
@@ -333,8 +334,8 @@ export function AppPane({ tab }: Props) {
     )
   }, [appReady, store.activeNoteId])
 
-  const sandbox = appDef?.permissions || 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox'
-  const src = tab.url || 'about:blank'
+  const src = tab.url || appDef?.url || 'about:blank'
+  const sandbox = sandboxFor(src)
 
   return (
     <div className={`flex min-h-0 flex-1 flex-col ${fullscreen ? 'fixed inset-0 z-50 bg-[#1e1e1e]' : ''}`}>

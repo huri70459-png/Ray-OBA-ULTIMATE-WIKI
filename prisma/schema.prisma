@@ -86,7 +86,8 @@ model App {
   url         String                            // URL embedded in the iframe
   category    String   @default("general")
   description String   @default("")
-  permissions String   @default("allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox")
+  // Default drops allow-popups-to-escape-sandbox (Phase 7.7; no migration needed for a default change).
+  permissions String   @default("allow-scripts allow-same-origin allow-forms allow-popups")
   order       Float    @default(0)
   enabled     Boolean  @default(true)
   createdAt   DateTime @default(now())

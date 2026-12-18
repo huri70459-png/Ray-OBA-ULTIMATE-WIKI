@@ -248,92 +248,26 @@ When you're ready, [[Create a vault]] of your own.
 
 const LLM_WIKI = [
   {
-    title: 'LLM-Wiki',
-    content: `# LLM-Wiki
+    title: 'LLM-Wiki Demo',
+    content: `# LLM-Wiki Demo
 
-An LLM Wiki is a [[Karpathy]]-style second brain: a vault of [[Markdown]] notes that an LLM actively maintains.
-
-Unlike a [[RAG]] system that retrieves chunks at query time, the LLM Wiki **compiles** sources into evergreen notes — the AI writes the knowledge base itself.
+A demo note showing how the LLM Wiki compiles sources into linked evergreen notes.
 
 ## Commands
-- **ingest <url>** — read a source, compile a note
-- **query <question>** — answer from the vault, citing [[wiki links]]
-- **audit** — find orphan notes, suggest links
-- **close** — finalise a research thread
+- **ingest <url>** — read a source and compile a note
+- **query <question>** — answer from the vault with citations
+- **audit** — find orphan notes and suggest links
 
-## Principles
-1. **Compilation over summarisation** — keep terminology & structure
-2. **Link-rich** — every concept points to another note via [[Internal link]]
-3. **Zero-RAG** — the vault IS the context
-4. **Human-in-the-loop** — you can edit any compiled note
-
-See [[Memory-Tier3]] for the tiered-memory variant and [[OMNI-BRAIN-Apex]] for the master brain.
-
-#knowledge-base #llm #second-brain
+#llm-wiki #demo
 `,
   },
   {
-    title: 'Memory-Tier3',
-    content: `# Memory-Tier3
+    title: 'Vault Search Demo',
+    content: `# Vault Search Demo
 
-**Tier 3 memory** is the long-term, structured knowledge layer of an [[OMNI-BRAIN-Apex]] system.
+Vault search combines keyword and semantic retrieval over your notes. Every answer cites the source spans it used.
 
-## Tiers
-- **Tier 1** — ephemeral context (current session)
-- **Tier 2** — working memory (recent, summarised)
-- **Tier 3** — permanent vault: the [[LLM-Wiki]]
-
-Tier 3 is what you're looking at. Every note here is a durable, linkable, [[compilation]] of a source.
-
-See [[LLM-Wiki]] for the architecture.
-
-#memory #tier3 #llm-wiki
-`,
-  },
-  {
-    title: 'OMNI-BRAIN-Apex',
-    content: `# OMNI-BRAIN-Apex
-
-The **Apex** layer of an omnibrain: a single, highest-level [[Memory-Tier3]] vault that orchestrates every sub-agent and source.
-
-## Components
-- [[Delegation-Orchestration]] — routing work to specialised agents
-- [[Obsidian-Ingest]] — the ingest pipeline
-- [[LLM-Wiki]] — the compiled knowledge layer
-
-#omnibrain #apex
-`,
-  },
-  {
-    title: 'Delegation-Orchestration',
-    content: `# Delegation-Orchestration
-
-Routing work across specialised agents inside an [[OMNI-BRAIN-Apex]].
-
-## Pattern
-- A **router** receives a task
-- Picks the best specialist
-- Hands off context via [[Memory-Tier3]] notes
-- Joins results back into the [[LLM-Wiki]]
-
-#orchestration
-`,
-  },
-  {
-    title: 'Obsidian-Ingest',
-    content: `# Obsidian-Ingest
-
-The ingest pipeline: turns a raw source (URL, YouTube transcript, PDF, text) into a compiled [[LLM-Wiki]] note.
-
-## Flow
-1. Fetch / extract text
-2. [[compile]] via LLM with link-rich markdown
-3. Write to vault
-4. Update [[Backlinks]] graph
-
-See the **Wiki** panel in the right sidebar to ingest a URL.
-
-#ingest #pipeline
+#vault-search #demo
 `,
   },
 ]
