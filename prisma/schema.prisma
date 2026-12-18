@@ -224,19 +224,81 @@ model NoteVector {
 // ---------------------------------------------------------------------------
 
 model Action {
-  id        String   @id @default(cuid())
-  noteId    String // the capture note the fix was extracted from (no relation: rows outlive note deletion)
-  kind      String   @default("fix") // fix | decision | entity
-  status    String   @default("detected") // detected | suggested | attempted | verified | failed
-  summary   String // short human title, e.g. "Fix missing python module"
-  detail    String   @default("") // extracted fix text (command / explanation)
-  result    String   @default("") // user-visible outcome once attempted/verified
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String    @id @default(cuid())
+  noteId      String // capture note (for agent actions: target note once applied, "" before create)
+  kind        String    @default("fix") // fix | decision | entity | agent_create_note | agent_update_note
+  status      String    @default("detected") // fix: detected|suggested|attempted|verified|failed · agent: proposed|approved|rejected|applied|undone
+  summary     String // short human title, e.g. "Fix missing python module"
+  detail      String    @default("") // extracted fix text (command / explanation)
+  result      String    @default("") // user-visible outcome once attempted/verified
+  agentRunId  String?
+  agentRun    AgentRun? @relation(fields: [agentRunId], references: [id], onDelete: SetNull)
+  diffJson    String    @default("{}") // agent actions: { operation, before, after, resultNoteId? }
+  applyOrder  Int       @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([noteId])
   @@index([status])
   @@index([createdAt])
+  @@index([agentRunId, applyOrder])
+}
+
+// ---------------------------------------------------------------------------
+// Phase 5 — Agent runtime + strict citation workflow (blueprint v2.0 WS-1/2).
+// AgentRun owns a reviewable plan of Action rows. Every proposed write waits
+// in `proposed` until a human approves it; `diffJson` keeps the exact before
+// and after payload so an applied action can be undone through the same
+// revision + vault mirror pipeline as a normal note edit.
+// ---------------------------------------------------------------------------
+
+model AgentRun {
+  id           String   @id @default(cuid())
+  goal         String
+  status       String   @default("planning") // planning | awaiting_approval | running | done | failed | cancelled
+  planJson     String   @default("{}")
+  resultNoteId String?
+  error        String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  actions      Action[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model WikiAnswer {
+  id            String     @id @default(cuid())
+  question      String
+  answer        String
+  mode          String     @default("grounded")
+  effectiveMode String?
+  degraded      Boolean    @default(false)
+  writtenNoteId String?
+  createdAt     DateTime   @default(now())
+  citations     Citation[]
+
+  @@index([createdAt])
+}
+
+model Citation {
+  id          String     @id @default(cuid())
+  answerId    String
+  answer      WikiAnswer @relation(fields: [answerId], references: [id], onDelete: Cascade)
+  index       Int
+  sourceType  String     @default("note") // note | wikiSource
+  sourceId    String
+  wikiSourceId String?
+  noteTitle   String
+  chunkIndex  Int        @default(0)
+  span        String
+  quote       String
+  offsetStart Int
+  offsetEnd   Int
+  createdAt   DateTime   @default(now())
+
+  @@index([answerId])
+  @@index([sourceId])
 }
 
 model RedactionEntry {

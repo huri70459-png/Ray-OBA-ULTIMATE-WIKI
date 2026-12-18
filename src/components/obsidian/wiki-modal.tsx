@@ -181,10 +181,14 @@ function QueryPanel() {
   // later reopen starts empty
   const [prefill] = useState(() => useObsidianStore.getState().wikiPrefill)
   const [question, setQuestion] = useState(prefill ?? '')
+  const [strictMode, setStrictMode] = useState(false)
+  const [writingBack, setWritingBack] = useState(false)
   const [answer, setAnswer] = useState<{
     answer: string
     cited: string[]
-    citations?: Array<{ id: number; noteId: string; noteTitle: string; chunkIndex: number; span: string }>
+    answerId?: string
+    coverage?: number
+    citations?: Array<{ id: number; noteId: string; noteTitle: string; chunkIndex: number; span: string; offsetStart?: number; offsetEnd?: number }>
     evidence?: Array<{ index: number; noteId: string; noteTitle: string; span: string; coverage: number }>
     refused?: boolean
     refusalReason?: string | null
@@ -200,10 +204,38 @@ function QueryPanel() {
     if (!questionText) return
     setAnswer(null)
     try {
-      const res = await q.mutateAsync({ question: questionText })
+      const res = await q.mutateAsync({ question: questionText, mode: strictMode ? 'strict' : 'grounded' })
       setAnswer(res as any)
     } catch (e: any) {
-      toast.error('Query failed', { description: e.message })
+      if (e?.status === 422 && e?.payload) {
+        setAnswer(e.payload)
+      } else {
+        toast.error('Query failed', { description: e.message })
+      }
+    }
+  }
+
+  const onWriteback = async () => {
+    const answerId = answer?.answerId
+    if (!answerId) return
+    setWritingBack(true)
+    try {
+      const res = await fetch('/api/wiki/writeback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ answerId }),
+      })
+      const payload = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(payload.error || 'Writeback failed')
+      toast.success('Answer written to your vault', { description: payload.title })
+      if (payload.noteId) {
+        s.openNote(payload.noteId)
+        s.closeModal()
+      }
+    } catch (e: any) {
+      toast.error('Writeback failed', { description: e.message })
+    } finally {
+      setWritingBack(false)
     }
   }
 
@@ -245,7 +277,7 @@ function QueryPanel() {
   const modeBadge = answer
     ? answer.refused
       ? { text: 'refused', cls: 'text-[#e5c07b] bg-[rgba(229,192,123,0.12)]' }
-      : { text: `grounded · ${answer.effectiveMode ?? 'hybrid'}${answer.degraded ? ' (degraded)' : ''}`, cls: 'text-[#a78bfa] bg-[rgba(167,139,250,0.12)]' }
+      : { text: `${q.variables?.mode === 'strict' ? 'strict' : 'grounded'} · ${answer.effectiveMode ?? 'hybrid'}${answer.degraded ? ' (degraded)' : ''}${q.variables?.mode === 'strict' && answer.coverage != null ? ` · ${Math.round(answer.coverage * 100)}% cited` : ''}`, cls: 'text-[#a78bfa] bg-[rgba(167,139,250,0.12)]' }
     : null
 
   return (
@@ -267,6 +299,15 @@ function QueryPanel() {
           {q.isPending ? <><Loader2 className="h-3 w-3 obs-spin" /> Answering…</> : <><Send className="h-3 w-3" /> Ask</>}
         </button>
       </div>
+      <label className="flex cursor-pointer items-center gap-2 text-[11px] text-[#a6a6a6]">
+        <input
+          type="checkbox"
+          checked={strictMode}
+          onChange={(e) => setStrictMode(e.target.checked)}
+          className="accent-[#a78bfa]"
+        />
+        <span><b className="text-[#dcddde]">Strict citations</b> — every sentence must carry a verified [n] marker; refuse when coverage is below 80%.</span>
+      </label>
       {answer && modeBadge && (
         <div className="flex items-center justify-between">
           <span className={`rounded px-2 py-0.5 text-[10px] ${modeBadge.cls}`}>{modeBadge.text}</span>
@@ -281,7 +322,15 @@ function QueryPanel() {
           <div ref={answerRef} className="obs-md" dangerouslySetInnerHTML={{ __html: renderMarkdownLite(answer.answer) }} />
           {(answer.citations?.length ?? 0) > 0 && (
             <div className="mt-3 border-t border-[#2a2a2a] pt-3">
-              <div className="mb-1.5 text-[10px] uppercase tracking-wide text-[#9a9a9a]">Validated citations ({answer.citations!.length})</div>
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <div className="text-[10px] uppercase tracking-wide text-[#9a9a9a]">Validated citations ({answer.citations!.length})</div>
+                {answer.answerId && (
+                  <button className="obs-btn !py-1" onClick={onWriteback} disabled={writingBack} title="Save this cited answer as a linked vault note">
+                    {writingBack ? <Loader2 className="h-3 w-3 obs-spin" /> : <FileText className="h-3 w-3" />}
+                    Write back to vault
+                  </button>
+                )}
+              </div>
               <div className="flex flex-col gap-1.5">
                 {answer.citations!.map((c) => (
                   <button
@@ -295,6 +344,9 @@ function QueryPanel() {
                       <span className="text-[#8ab4f8]">{c.noteTitle}</span>
                     </div>
                     <div className="mt-0.5 break-words min-w-0 text-[10px] text-[#a6a6a6] italic">"{c.span.length > 150 ? c.span.slice(0, 150) + '…' : c.span}"</div>
+                    {c.offsetStart != null && c.offsetEnd != null && (
+                      <div className="mt-0.5 text-[9px] text-[#8a8a8a]">offset {c.offsetStart}–{c.offsetEnd}</div>
+                    )}
                   </button>
                 ))}
               </div>
@@ -327,6 +379,17 @@ function QueryPanel() {
             <AlertCircle className="h-3 w-3" /> Refused · {answer.refusalReason}
           </div>
           <div ref={answerRef} className="obs-md text-[13px]" dangerouslySetInnerHTML={{ __html: renderMarkdownLite(answer.answer) }} />
+          {(answer.evidence?.length ?? 0) > 0 && (
+            <div className="mt-3 border-t border-[rgba(229,192,123,0.25)] pt-2">
+              <div className="mb-1 text-[10px] uppercase tracking-wide text-[#9a9a9a]">Closest sources in the vault</div>
+              {answer.evidence!.map((e) => (
+                <button key={e.index} className="mb-1 flex w-full flex-col rounded bg-[#202020] px-2 py-1.5 text-left hover:bg-[#2a2a2a]" onClick={() => openByTitle(e.noteTitle.toLowerCase())}>
+                  <span className="text-[11px] text-[#8ab4f8]">{e.noteTitle}</span>
+                  <span className="break-words min-w-0 text-[10px] italic text-[#a6a6a6]">"{e.span.length > 120 ? e.span.slice(0, 120) + '…' : e.span}"</span>
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>

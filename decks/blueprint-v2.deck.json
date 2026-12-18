@@ -1,0 +1,211 @@
+{
+  "version": 1,
+  "title": "OBA Ultimate Wiki — Blueprint v2.0",
+  "theme": {
+    "background": "#08090a",
+    "surface": "#111214",
+    "text": "#f7f8f8",
+    "muted": "#8a8f98",
+    "accent": "#7c83ff",
+    "accent2": "#2fd4c4",
+    "font": "Inter",
+    "heading": "Inter",
+    "style": "grid",
+    "pack": "nightshift",
+    "grade": "duotone",
+    "art": {
+      "mood": "quiet, technical, vast",
+      "palette": "near-black with cool violet-teal light, high contrast, deep shadows",
+      "subjects": "libraries, studios, server rooms, fiber optics, night cities",
+      "avoid": "people's faces, stocky handshakes, bright daylight, text in images",
+      "grade": "duotone"
+    }
+  },
+  "slides": [
+    {
+      "layout": "cover",
+      "kicker": "Implementation Blueprint v2.0",
+      "title": "Beating Obsidian, Notion AI and NotebookLM",
+      "subtitle": "From 24 working modules to the most trustworthy AI knowledge product — four phases, all shippable",
+      "background": "public/stock/vault-library.jpg",
+      "imageFocus": [50, 45],
+      "alt": "Dark archive library shelves receding into shadow",
+      "notes": "This deck turns the competitive review into an executable plan, grounded in the shipped phases 0-4 of the codebase."
+    },
+    {
+      "layout": "statement",
+      "kicker": "The big idea",
+      "title": "Every AI write is an approved action",
+      "highlight": "approved action",
+      "body": "Every AI read is a citation. One trust rule runs through all seven workstreams.",
+      "notes": "Notion AI acts but is trusted blindly; NotebookLM cites but cannot act. We do both, with human approval in the middle."
+    },
+    {
+      "layout": "compare",
+      "title": "Where we stand against the Tier-1 apps",
+      "items": [
+        {
+          "title": "vs Obsidian",
+          "points": ["Plugins bundled natively", "No 2,000-plugin ecosystem"]
+        },
+        {
+          "title": "vs Notion AI",
+          "points": ["Local-first vault, file mirror", "No agents that act, no connectors"]
+        },
+        {
+          "title": "vs NotebookLM",
+          "points": ["Flashcards, read-aloud, ingest", "No strict citations, no video overviews"]
+        }
+      ],
+      "notes": "Sources: obsidian.md, notion.com/product/ai, NotebookLM Enterprise docs. The gaps are specific and buildable."
+    },
+    {
+      "layout": "section",
+      "kicker": "01",
+      "title": "Trust core",
+      "subtitle": "Agent runtime + citation-first answers — the foundation everything else builds on",
+      "background": "public/stock/network-nodes.jpg",
+      "imageFocus": [50, 50],
+      "alt": "Glowing fiber optic strands in the dark",
+      "notes": "Phase 5. Highest differentiation times lowest risk."
+    },
+    {
+      "layout": "diagram",
+      "title": "Agents plan, humans approve, the vault remembers",
+      "diagram": {
+        "kind": "flow",
+        "nodes": [
+          { "id": "goal", "label": "Goal", "body": "User asks the wiki agent to act", "icon": "target" },
+          { "id": "plan", "label": "Plan", "body": "Proposed Action rows with diffs", "icon": "workflow" },
+          { "id": "approve", "label": "Approve", "body": "Server-side gate, step or all", "icon": "shield-check" },
+          { "id": "apply", "label": "Apply", "body": "Writes via the note API, audited", "icon": "check" },
+          { "id": "undo", "label": "Undo", "body": "Reversible via NoteRevision", "icon": "clock" }
+        ],
+        "highlight": "approve"
+      },
+      "notes": "Reuses the existing Action, AuditEvent and NoteRevision models. Approval is enforced server-side, not in the UI. Max 25 actions per run."
+    },
+    {
+      "layout": "metric",
+      "kicker": "Strict citations",
+      "title": "Un-cited answers refuse to exist",
+      "tone": "light",
+      "ownData": true,
+      "stats": [
+        { "value": "422", "label": "refusal when sources run out" },
+        { "value": "100%", "label": "of sentences must carry a citation" },
+        { "value": "[[n]]", "label": "references written back into the graph" }
+      ],
+      "body": "Retrieval returns provenance; a verifier pass drops uncited claims. Strict mode is the headline trust feature.",
+      "notes": "Writeback creates notes with [[wikilink]] reference sections so citations survive into the graph."
+    },
+    {
+      "layout": "section",
+      "kicker": "02",
+      "title": "Studio outputs",
+      "subtitle": "The demo that sells it: NotebookLM's studio, on your own vault",
+      "background": "public/generated/studio-mic.jpg",
+      "imageFocus": [50, 50],
+      "alt": "Vintage microphone rim-lit in violet and teal against black",
+      "notes": "Phase 6."
+    },
+    {
+      "layout": "features",
+      "title": "Two-voice podcasts, video overviews, infographics",
+      "items": [
+        { "icon": "message", "title": "Two-voice audio", "body": "Dialogue script from wiki sources, alternating voices, WAV concat", "image": "public/generated/studio-mic.jpg", "focus": [50, 40], "alt": "Vintage microphone rim-lit in violet and teal against black" },
+        { "icon": "camera", "title": "Video overviews", "body": "Narrated slides composed with ffmpeg" },
+        { "icon": "chart-bar", "title": "Infographics", "body": "Strict JSON spec rendered as crisp SVG" },
+        { "icon": "layers", "title": "Cited slide decks", "body": "Existing generator gains per-slide footnotes" }
+      ],
+      "notes": "Audio uses the existing speak() provider path with local eSpeak only when unconfigured."
+    },
+    {
+      "layout": "metric",
+      "kicker": "Ingest v2",
+      "title": "Four formats in, one linked vault out",
+      "ownData": true,
+      "stats": [
+        { "value": "4", "label": "formats parsed: DOCX, PPTX, YouTube, OCR" },
+        { "value": "0", "label": "edits applied without your acceptance" }
+      ],
+      "body": "Every extracted note proposes [[wikilinks]] to your existing notes as a pending diff. Ingest that grows your graph, not your pile.",
+      "notes": "Auto-linking via embeddings against NoteVector is the differentiator. Queue gives progress, retry and link review."
+    },
+    {
+      "layout": "split",
+      "title": "Ingest becomes a queue that auto-links",
+      "body": "DOCX, PPTX, YouTube transcripts and OCR flow into the existing capture router; every extracted note proposes wikilinks to your existing notes as a pending diff you accept. Ingest that grows your graph, not your pile.",
+      "bullets": ["Progress, retry and link review in one queue", "Never silently mutates existing notes"],
+      "image": "public/stock/network-nodes.jpg",
+      "imageSide": "right",
+      "imageFocus": [50, 50],
+      "alt": "Glowing fiber optic cables suggesting linked data",
+      "notes": "Auto-linking via embeddings against NoteVector is the differentiator."
+    },
+    {
+      "layout": "section",
+      "kicker": "03",
+      "title": "Platform",
+      "subtitle": "MCP server + databases: the product becomes an ecosystem node",
+      "background": "public/stock/server-room.jpg",
+      "imageFocus": [50, 50],
+      "alt": "Server racks glowing in a dark data center",
+      "notes": "Phase 7."
+    },
+    {
+      "layout": "features",
+      "title": "Echo Bridge opens the vault to every other AI",
+      "items": [
+        { "icon": "globe", "title": "MCP server", "body": "Read tools for Claude, Cursor, anything" },
+        { "icon": "puzzle", "title": "Propose, never write", "body": "External AIs create proposed Actions only" },
+        { "icon": "database", "title": "Databases", "body": "Live table and kanban views over note properties" },
+        { "icon": "eye", "title": "Everything audited", "body": "MCP calls logged with origin: mcp" }
+      ],
+      "notes": "Obsidian wins on ecosystem; MCP turns that weakness into our strength: every AI becomes a client of our vault."
+    },
+    {
+      "layout": "section",
+      "kicker": "04",
+      "title": "Enterprise",
+      "subtitle": "RBAC, SSO, end-to-end encryption, on-prem models — the deal-makers",
+      "background": "public/stock/night-city.jpg",
+      "imageFocus": [50, 40],
+      "alt": "City lights at night from above",
+      "notes": "Phase 8."
+    },
+    {
+      "layout": "timeline",
+      "title": "Four phases, each ending shippable",
+      "items": [
+        { "tag": "Phase 5", "title": "Trust core", "body": "Agent runtime with undo, strict citations" },
+        { "tag": "Phase 6", "title": "Studio", "body": "Podcasts, infographics, cited decks, ingest v2" },
+        { "tag": "Phase 7", "title": "Platform", "body": "MCP server, frontmatter databases" },
+        { "tag": "Phase 8", "title": "Enterprise", "body": "RBAC + SSO, audit export, E2E Private Vault, on-prem LLM" }
+      ],
+      "notes": "Each phase ships with its own verify-phaseN.mjs, matching the existing phase 0-4 test chain."
+    },
+    {
+      "layout": "metric",
+      "kicker": "The one trade-off",
+      "title": "E2E encryption and server-side AI are opt-in opposites",
+      "stats": [
+        { "value": "0", "label": "plaintext bytes stored in Private Vault mode" },
+        { "value": "2", "label": "modes shipped: Private Vault and Standard" }
+      ],
+      "body": "Private Vault stores ciphertext only; Standard keeps server-side AI. We ship both instead of breaking either.",
+      "tone": "light",
+      "ownData": true,
+      "notes": "The biggest architectural risk, stated plainly. Retrieval must move client-side in Private Vault mode."
+    },
+    {
+      "layout": "closing",
+      "title": "Start with Phase 5: the agent that edits your vault, with your approval",
+      "subtitle": "Highest differentiation, lowest risk, and the foundation for everything after — full detail in download/Implementation_Blueprint_v2.0.md",
+      "background": "public/stock/vault-library.jpg",
+      "imageFocus": [50, 45],
+      "alt": "Dark archive library shelves receding into shadow",
+      "notes": "Next step: build Phase 5."
+    }
+  ]
+}

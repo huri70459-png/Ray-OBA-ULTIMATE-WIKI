@@ -5,6 +5,7 @@ import { Link2, ChevronRight, Plus, Sparkles, X, FileText, Hash, Search, Brain }
 import { useObsidianStore } from '@/lib/store'
 import { useNote, useIngestWiki, useCaptureInfo } from '@/lib/queries'
 import { SuggestedQuestions } from './suggested-questions'
+import { AgentPanel } from './agent-panel'
 import { parseNote, serializeNote, type ParsedProperties } from '@/lib/markdown'
 import { toast } from 'sonner'
 
@@ -19,6 +20,7 @@ export function RightSidebar() {
       <aside className="flex w-[260px] shrink-0 flex-col border-l border-[#2a2a2a] bg-[#1e1e1e]">
         <Header title="Properties" />
         <div className="obs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <AgentPanel />
           <CaptureMemoryCard />
         </div>
       </aside>
@@ -56,6 +58,8 @@ export function RightSidebar() {
     <aside className="obs-right-sidebar flex w-[280px] shrink-0 flex-col border-l border-[#2a2a2a] bg-[#1e1e1e]">
       <Header title={note.data.title} subtitle="Properties" />
       <div className="obs-scroll flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <AgentPanel />
+
         {/* Properties */}
         <Section title="Properties" icon={<Plus className="h-3 w-3" />}>
           <div className="props-table">

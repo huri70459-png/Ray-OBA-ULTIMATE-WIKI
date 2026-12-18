@@ -453,6 +453,12 @@ export interface EvidenceChunk {
   noteTitle: string;
   chunkIndex: number;
   span: string; // the excerpt, trimmed to a citable span
+  quote: string; // full chunk text used for citation provenance
+  offsetStart: number; // inclusive offset of the chunk in Note.content
+  offsetEnd: number; // exclusive offset of the chunk in Note.content
+  sourceType: "note";
+  sourceId: string;
+  wikiSourceId: string | null;
   coverage: number; // fraction of question terms present in the span
   cosine: number; // span-level cosine similarity
   score: number; // fused evidence score
@@ -473,28 +479,99 @@ export interface EvidenceBundle {
 
 /** Split note content into citable paragraph-ish chunks (frontmatter stripped). */
 export function chunkText(text: string, minChars = 160, maxChars = 900): string[] {
-  let body = text;
-  const fm = body.match(/^---\n[\s\S]*?\n---\n/);
-  if (fm) body = body.slice(fm[0].length);
-  // NOTE: fenced code blocks are KEPT as evidence — a kanban note's whole body
-  // is a code fence, and it must remain citable like any other note content.
-  const paragraphs = body
-    .split(/\n{2,}/)
-    .map((p) => p.replace(/\s+/g, " ").trim())
-    .filter((p) => p.length > 0);
-  const chunks: string[] = [];
-  let cur = "";
-  for (const p of paragraphs) {
-    if ((cur + " " + p).length > maxChars && cur.length >= minChars) {
-      chunks.push(cur.trim());
-      cur = p.length > maxChars ? p.slice(0, maxChars) : p;
+  return chunkTextWithOffsets(text, minChars, maxChars).map((c) => c.span);
+}
+
+export interface OffsetChunk {
+  span: string;
+  offsetStart: number;
+  offsetEnd: number;
+}
+
+function rawEndForNormalizedLength(raw: string, rawStart: number, targetLen: number): number {
+  let produced = 0;
+  let i = rawStart;
+  let end = rawStart;
+  while (i < raw.length && produced < targetLen) {
+    const ch = raw[i];
+    if (/\s/.test(ch)) {
+      let j = i;
+      while (j < raw.length && /\s/.test(raw[j])) j += 1;
+      if (produced > 0) {
+        produced += 1;
+        end = i;
+      }
+      i = j;
     } else {
-      cur = cur ? cur + " " + p : p;
+      i += 1;
+      produced += 1;
+      end = i;
     }
   }
-  if (cur.trim()) chunks.push(cur.trim());
-  // a leading H1 duplicating the title is noise in evidence spans
-  return chunks.filter((c) => c.replace(/^#+\s*/, "").length > 40);
+  return end;
+}
+
+/** Same chunking as chunkText, plus exact offsets in the original note string. */
+export function chunkTextWithOffsets(text: string, minChars = 160, maxChars = 900): OffsetChunk[] {
+  let baseOffset = 0;
+  let body = text;
+  const fm = body.match(/^---\n[\s\S]*?\n---\n/);
+  if (fm) {
+    body = body.slice(fm[0].length);
+    baseOffset = fm[0].length;
+  }
+  const paragraphs: Array<{ text: string; start: number; end: number; rawStart: number }> = [];
+  const sep = /\n{2,}/g;
+  let cursor = 0;
+  while (cursor <= body.length) {
+    const m = sep.exec(body);
+    const rawEnd = m ? m.index : body.length;
+    const raw = body.slice(cursor, rawEnd);
+    let a = 0;
+    while (a < raw.length && /\s/.test(raw[a])) a += 1;
+    let b = raw.length;
+    while (b > a && /\s/.test(raw[b - 1])) b -= 1;
+    if (b > a) {
+      paragraphs.push({
+        text: raw.slice(a, b).replace(/\s+/g, " "),
+        start: baseOffset + cursor + a,
+        end: baseOffset + cursor + b,
+        rawStart: cursor,
+      });
+    }
+    if (!m) break;
+    cursor = m.index + m[0].length;
+  }
+
+  const chunks: OffsetChunk[] = [];
+  let cur = "";
+  let curStart = 0;
+  let curEnd = 0;
+  const push = () => {
+    const span = cur.trim();
+    if (span && span.replace(/^#+\s*/, "").length > 40) {
+      chunks.push({ span, offsetStart: curStart, offsetEnd: curEnd });
+    }
+  };
+  for (const p of paragraphs) {
+    const candidate = cur + " " + p.text;
+    if (candidate.length > maxChars && cur.length >= minChars) {
+      push();
+      const clipped = p.text.length > maxChars ? p.text.slice(0, maxChars) : p.text;
+      cur = clipped;
+      curStart = p.start;
+      curEnd = p.text.length > maxChars ? rawEndForNormalizedLength(body, p.rawStart, maxChars) + baseOffset : p.end;
+    } else if (!cur) {
+      cur = p.text;
+      curStart = p.start;
+      curEnd = p.end;
+    } else {
+      cur = candidate;
+      curEnd = p.end;
+    }
+  }
+  if (cur.trim()) push();
+  return chunks;
 }
 
 /** Fused evidence retrieval for one question. */
@@ -521,24 +598,46 @@ export async function retrieveEvidence(opts: {
     select: { id: true, title: true, content: true },
   });
   const byId = new Map(noteRows.map((n) => [n.id, n]));
+  const wikiSources = noteRows.length
+    ? await db.wikiSource.findMany({
+        where: { noteId: { in: noteRows.map((n) => n.id) } },
+        select: { id: true, noteId: true },
+      })
+    : [];
+  const wikiSourceByNote = new Map(wikiSources.map((w) => [w.noteId, w.id]));
 
-  interface RawChunk { noteId: string; noteTitle: string; chunkIndex: number; span: string; coverage: number; cosine: number }
+  interface RawChunk {
+    noteId: string;
+    noteTitle: string;
+    chunkIndex: number;
+    span: string;
+    quote: string;
+    offsetStart: number;
+    offsetEnd: number;
+    wikiSourceId: string | null;
+    coverage: number;
+    cosine: number;
+  }
   const raw: RawChunk[] = [];
   for (const hit of search.results) {
     const note = byId.get(hit.id);
     if (!note) continue;
-    const chunks = chunkText(note.content);
-    chunks.forEach((span, chunkIndex) => {
+    const chunks = chunkTextWithOffsets(note.content);
+    chunks.forEach((chunk, chunkIndex) => {
+      const span = chunk.span;
       const low = span.toLowerCase();
       let hits = 0;
       for (const t of terms) if (low.includes(t)) hits += 1;
-      const titleBoost = terms.some((t) => note.title.toLowerCase().includes(t)) ? 0.15 : 0;
       const spanCos = qVec ? cosine(qVec, getEmbeddingProvider()!.embed(span)) : 0;
       raw.push({
         noteId: note.id,
         noteTitle: note.title,
         chunkIndex,
         span,
+        quote: chunk.span,
+        offsetStart: chunk.offsetStart,
+        offsetEnd: chunk.offsetEnd,
+        wikiSourceId: wikiSourceByNote.get(note.id) ?? null,
         coverage: terms.length ? hits / terms.length : 0,
         cosine: spanCos,
       });
@@ -568,6 +667,12 @@ export async function retrieveEvidence(opts: {
       noteTitle: c.noteTitle,
       chunkIndex: c.chunkIndex,
       span: c.span.length > 700 ? c.span.slice(0, 700) + "…" : c.span,
+      quote: c.quote,
+      offsetStart: c.offsetStart,
+      offsetEnd: c.offsetEnd,
+      sourceType: "note",
+      sourceId: c.noteId,
+      wikiSourceId: c.wikiSourceId,
       coverage: Number(c.coverage.toFixed(3)),
       cosine: Number(c.cosine.toFixed(3)),
       score: Number(c.score.toFixed(3)),

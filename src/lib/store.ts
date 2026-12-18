@@ -83,7 +83,7 @@ function newTabId() {
 
 export const useObsidianStore = create<ObsidianState>((set, get) => ({
   leftSidebarOpen: true,
-  rightSidebarOpen: false,
+  rightSidebarOpen: true,
   activeLeftPanel: 'explorer',
   openTabs: [],
   activeTabId: null,

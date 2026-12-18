@@ -223,7 +223,7 @@ export function useIngestWiki() {
 
 export function useQueryWiki() {
   return useMutation({
-    mutationFn: (vars: { question: string }) =>
+    mutationFn: (vars: { question: string; mode?: 'grounded' | 'strict' }) =>
       fetchJSON('/api/wiki/query', { method: 'POST', body: JSON.stringify(vars) }),
   })
 }

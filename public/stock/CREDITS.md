@@ -1,0 +1,5 @@
+- vault-library.jpg: Photo by ninocare on Pixabay (https://pixabay.com/photos/books-shelves-door-entrance-1655783/)
+- studio-microphone.jpg: Photo by TemperateSage on Pixabay (https://pixabay.com/photos/music-producer-man-microphone-male-4335953/)
+- server-room.jpg: Photo by Schäferle on Pixabay (https://pixabay.com/photos/server-space-the-server-room-dark-2160321/)
+- network-nodes.jpg: Photo by JKimsey on Pixabay (https://pixabay.com/photos/fibre-optics-christmas-holiday-1562702/)
+- night-city.jpg: Photo by Bru-nO on Pixabay (https://pixabay.com/photos/streets-building-city-night-lights-7683842/)

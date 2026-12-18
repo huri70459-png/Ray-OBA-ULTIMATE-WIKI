@@ -1,0 +1,18 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { rejectAgentRun } from '@/lib/agent'
+import { agentErrorResponse } from '@/lib/agent-route'
+
+export async function POST(
+  req: NextRequest,
+  { params }: { params: Promise<{ id: string }> }
+) {
+  try {
+    const { id } = await params
+    const body = await req.json().catch(() => ({}))
+    const actionIds = Array.isArray(body.actionIds) ? body.actionIds.map(String) : undefined
+    const run = await rejectAgentRun(id, { actionIds })
+    return NextResponse.json({ ok: true, run })
+  } catch (e) {
+    return agentErrorResponse(e)
+  }
+}
